@@ -1,9 +1,9 @@
 (function () {
   "use strict";
-  var KEY = "frisbeing.ui-preview.v1", ROLE = "frisbeing.ui-preview.role", DATA = "frisbeing.ui-preview.data.v1";
+  var KEY = "frisbeing.ui-preview.v1", ROLE = "frisbeing.ui-preview.role", DATA = "frisbeing.ui-preview.data.v1", VETERAN = "frisbeing.ui-preview.veteran.v1";
   var localDevelopment = location.protocol === "file:" || ["localhost", "127.0.0.1", "::1", "[::1]"].indexOf(location.hostname) >= 0;
   if (!localDevelopment) {
-    try { localStorage.removeItem(KEY); localStorage.removeItem(ROLE); } catch (ignore) { /* Storage may be disabled. */ }
+    try { localStorage.removeItem(KEY); localStorage.removeItem(ROLE); localStorage.removeItem(VETERAN); } catch (ignore) { /* Storage may be disabled. */ }
     return;
   }
   var signedOutPanel = document.getElementById("signedOut");
@@ -14,21 +14,44 @@
   var emailNames = { player: "member", admin: "admin", leader: "admin-manager" };
   var demoMembers = { player: "Demo Alex", admin: "Demo Jamie", leader: "Demo Taylor" };
   function enabled() { try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; } }
-  function role() { try { return labels[localStorage.getItem(ROLE)] ? localStorage.getItem(ROLE) : "player"; } catch (e) { return "player"; } }
-  function stop() { localStorage.removeItem(KEY); window.location.assign("admin.html"); }
+  function identity() { try { return labels[localStorage.getItem(ROLE)] ? localStorage.getItem(ROLE) : "player"; } catch (e) { return "player"; } }
+  function role() {
+    var selected = identity();
+    if (selected === "guest" || selected === "leader") return selected;
+    var account = getData().accounts.find(function(a) { return a.id === selected; });
+    return account && ["player", "admin", "retired_admin"].indexOf(account.role) >= 0 ? account.role : selected;
+  }
+  function previewOptions() {
+    var roleNames = { player: "Member", admin: "Admin", retired_admin: "Retired Admin" };
+    return Object.keys(labels).map(function (r) {
+      var account = getData().accounts.find(function (a) { return a.id === r; });
+      var currentRole = account && roleNames[account.role];
+      var label = currentRole && account.role !== r ? currentRole + " (" + labels[r] + " demo)" : labels[r];
+      return '<option value="' + r + '"' + (r === identity() ? ' selected' : '') + '>' + label + '</option>';
+    }).join("");
+  }
+  function stop() { localStorage.removeItem(KEY); localStorage.removeItem(VETERAN); window.location.assign("admin.html"); }
+  function veteranSimulation() {
+    if (!signedIn()) return null;
+    try { var value = localStorage.getItem(VETERAN); return value === "1" ? true : value === "0" ? false : null; } catch (ignore) { return null; }
+  }
   function enable(path, selectedRole) {
     localStorage.setItem(KEY, "1");
     localStorage.setItem(ROLE, labels[selectedRole] ? selectedRole : "player");
     window.location.assign(path || "sort.html");
   }
-  function signedIn() { return enabled() && role() !== "guest"; }
+  function signedIn() { return enabled() && identity() !== "guest"; }
   function signupGrade(value) {
     if (/^ms$/i.test(String(value || "").trim())) return "MS";
     var grade=String(value || "").trim().replace(/^(?:grade|g)\s*/i, "").replace(/\s+/g, "");
     return /^(?:[1-9]|1[0-2])$/.test(grade) ? "G"+grade : null;
   }
-  function isSuspended(account) { return !!account && account.role === "player" && account.gameSuspended === true; }
-  function user() { return !signedIn() ? null : { name: "Preview " + labels[role()], email: "preview-" + emailNames[role()] + "@tsinglan.org", member: demoMembers[role()], role: role(), gameSuspended: isSuspended(getData().accounts.find(function(a) { return a.id === role(); })), attendanceCount: 0 }; }
+  function isSuspended(account) { return !!account && ["player", "retired_admin"].indexOf(account.role) >= 0 && (account.gameSuspended === true || (getData().memberSuspensions || {})[previewNorm(account.member || account.name)] === true); }
+  function user() {
+    if (!signedIn()) return null;
+    var selected = identity(), account = getData().accounts.find(function(a) { return a.id === selected; });
+    return { name: account ? account.name : "Preview " + labels[selected], email: account ? account.email : "preview-" + emailNames[selected] + "@tsinglan.org", member: account ? account.member : demoMembers[selected], role: role(), gameSuspended: isSuspended(account), attendanceCount: Number(account && account.attendanceCount) || 0 };
+  }
   function dateAt(offset) {
     var today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     var d = new Date(today + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + offset);
@@ -45,7 +68,7 @@
   function previewNorm(value) { return String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""); }
   var data;
   window.addEventListener("storage", function (event) {
-    if (event.key === DATA) { data = null; if (window.FBNav && FBNav.refresh) FBNav.refresh(); }
+    if (event.key === DATA) { data = null; activate(); if (window.FBNav && FBNav.refresh) FBNav.refresh(); }
   });
   function getData() {
     if (!data) try { data = JSON.parse(localStorage.getItem(DATA)); } catch (e) { /* first preview */ }
@@ -128,7 +151,7 @@
     });
   }
   function view(date) {
-    var g = game(date), k = kind(date), id = "preview-" + role();
+    var g = game(date), k = kind(date), id = "preview-" + identity();
     var ownEntry = signedIn() && g.joined.concat(g.passed).find(function (p) { return previewNorm(p.member || p.name) === previewNorm(user().member); });
     if (ownEntry) id = ownEntry.id;
     var manages = role() === "admin" || role() === "leader";
@@ -228,7 +251,8 @@
     return Promise.resolve().then(function () {
       var d = getData(), url = new URL(path, "https://preview.invalid"), route = url.pathname, result;
       if (method !== "GET" && role() === "guest") throw new Error("Sign in to use this action.");
-      if (method !== "GET" && (role() === "player" || role() === "guest") && !/^\/game\/\d{4}-\d{2}-\d{2}\/friends$/.test(route) && !/\/rsvp$/.test(route) && route !== "/me/gear-bag" && route !== "/me/preferences" && route !== "/feedback" && route !== "/me/passion-ultra/seen" && route !== "/me/passion-star/seen" && route !== "/me/passion-superman/seen" && route.indexOf("/me/teammate-invitations") !== 0 && route.indexOf("/me/teammate-group") !== 0) throw new Error("Switch to Admin or Admin Manager preview to use this control.");
+      if (method !== "GET" && (role() !== "admin" && role() !== "leader") && !/^\/game\/\d{4}-\d{2}-\d{2}\/friends$/.test(route) && !/\/rsvp$/.test(route) && route !== "/me/gear-bag" && route !== "/me/preferences" && route !== "/feedback" && route !== "/me/passion-ultra/seen" && route !== "/me/passion-star/seen" && route !== "/me/passion-superman/seen" && route.indexOf("/me/teammate-invitations") !== 0 && route.indexOf("/me/teammate-group") !== 0) throw new Error("Switch to Admin or Admin Manager preview to use this control.");
+      if (route === "/member-honours" && method === "GET") return { veterans:d.accounts.filter(function(a) { return a.role === "retired_admin" && a.member && d.roster.some(function(m) { return previewNorm(m.name) === previewNorm(a.member); }); }).map(function(a) { return {name:a.member}; }) };
       if (route === "/feedback" && method === "POST") {
         var message = typeof (body && body.message) === "string" ? body.message.trim() : "";
         if (!message || message.length > 4000) throw new Error("Write feedback between 1 and 4,000 characters.");
@@ -242,16 +266,20 @@
       }
       if (route === "/game-suspension" && method === "PUT") {
         if (role() !== "admin" && role() !== "leader") throw new Error("Admin preview required.");
+        var member = d.roster.find(function(m) { return previewNorm(m.name) === previewNorm(body.name); });
         var target = d.accounts.find(function(a) { return previewNorm(a.member) === previewNorm(body.name); });
-        if (!target || target.role !== "player" || typeof body.suspended !== "boolean") throw new Error("Choose a Member account and a suspension status.");
-        target.gameSuspended = body.suspended;
+        if (!member || (target && ["player", "retired_admin"].indexOf(target.role) < 0) || typeof body.suspended !== "boolean") throw new Error("Choose a Member from the roster and a suspension status. Admin accounts are protected.");
+        d.memberSuspensions = d.memberSuspensions || {};
+        if (body.suspended) d.memberSuspensions[previewNorm(member.name)] = true;
+        else delete d.memberSuspensions[previewNorm(member.name)];
+        if (target) target.gameSuspended = body.suspended;
         if (body.suspended) Object.keys(d.games).forEach(function(date) {
           if (date < dateAt(0)) return;
           var g = game(date);
-          g.joined = g.joined.filter(function(p) { return previewNorm(p.member || p.name) !== previewNorm(target.member); });
+          g.joined = g.joined.filter(function(p) { return previewNorm(p.member || p.name) !== previewNorm(member.name); });
           if (g.draw) g.draw.teams = FB.refreshDrawAttendance(g.draw.teams, drawingPlayers(g)).teams;
         });
-        d.version++; persist(); return { name: target.member, gameSuspended: isSuspended(target) };
+        d.version++; persist(); return { name: member.name, gameSuspended: body.suspended };
       }
       if (route === "/roster-attendance" && method === "PUT") {
         var member = d.roster.find(function (entry) { return previewNorm(entry.name) === previewNorm(body.name); });
@@ -266,7 +294,7 @@
         if (role() !== "admin" && role() !== "leader") throw new Error("Admin preview required.");
         return { members: d.roster.map(function (member) {
           var account = d.accounts.find(function (entry) { return entry.member && previewNorm(entry.member) === previewNorm(member.name); });
-          return { name: member.name, attendanceFrequency: account ? previewFrequencies(d)[account.id] : null, canSuspend: !!account && account.role === "player", gameSuspended: isSuspended(account), attendanceCount: Math.max(0, Number(account && account.attendanceCount) || 0), walkInCount: Math.max(0, Number((d.walkInCounts || {})[previewNorm(member.name)]) || 0) };
+          return { name: member.name, attendanceFrequency: account ? previewFrequencies(d)[account.id] : null, canSuspend: !account || ["player", "retired_admin"].indexOf(account.role) >= 0, gameSuspended: account ? isSuspended(account) : (d.memberSuspensions || {})[previewNorm(member.name)] === true, attendanceCount: Math.max(0, Number(account && account.attendanceCount) || 0), walkInCount: Math.max(0, Number((d.walkInCounts || {})[previewNorm(member.name)]) || 0) };
         }) };
       }
       if (route === "/version") return { version: d.version, games: d.version };
@@ -299,10 +327,10 @@
             var product = d.gearProducts.find(function (entry) { return entry.id === id; });
             var count = bagProducts[id];
             if (!product || !Number.isInteger(count) || count < 1 || count > 99) throw new Error("Choose available products and quantities from 1 to 99.");
-            var previous = d.gearBags[role()] && d.gearBags[role()].products[id] || 0;
+            var previous = d.gearBags[identity()] && d.gearBags[identity()].products[id] || 0;
             if (product.isPreorder && count > previous) throw new Error("Coming-soon products cannot be added to a bag.");
           });
-          d.gearBags[role()] = { products: Object.assign({}, bagProducts), updatedAt: Date.now() };
+          d.gearBags[identity()] = { products: Object.assign({}, bagProducts), updatedAt: Date.now() };
           persist();
         }
         return previewBagView(d, role());
@@ -350,32 +378,32 @@
         d.gearProducts.splice(removeProductIndex, 1); persist();
         return { removed: true };
       }
-      if (route === "/state") return { version: d.version, roster: d.roster.map(function (p) { return role() === "player" || role() === "guest" ? { name: p.name, gender: p.gender } : p; }), teams: null };
+      if (route === "/state") return { version: d.version, roster: d.roster.map(function (p) { return role() !== "admin" && role() !== "leader" ? { name: p.name, gender: p.gender } : p; }), teams: null };
       if (route === "/me" && method === "GET") {
         if (!signedIn()) throw new Error("This preview visitor is signed out.");
         var current = user(), group = groupFor(current.email);
-        var storedAccount = d.accounts.find(function (entry) { return entry.id === role(); });
+        var storedAccount = d.accounts.find(function (entry) { return entry.id === identity(); });
         var personal = FBAttendanceAwards.reconcilePersonal(storedAccount, Number(storedAccount.previewStreak) || 0);
         if (personal.changed) persist();
         var superman = FBAttendanceAwards.reconcile(d.roster, d.accounts, Date.now(), previewFrequencies(d));
         if (superman.changed) persist();
-        return { role: role(), account: Object.assign({}, current, { attendanceFrequency: previewFrequencies(d)[role()], attendanceCount: Number(storedAccount && storedAccount.attendanceCount) || 0, preferredTeammates: (d.preferredTeammates && d.preferredTeammates[role()]) || [] }),
-          passionSuperman: superman.states[role()],
+        return { role: role(), account: Object.assign({}, current, { attendanceFrequency: previewFrequencies(d)[identity()], attendanceCount: Number(storedAccount && storedAccount.attendanceCount) || 0, preferredTeammates: (d.preferredTeammates && d.preferredTeammates[identity()]) || [] }),
+          passionSuperman: superman.states[identity()],
           passionStar: personal.star, passionUltra: personal.ultra,
           teammateGroup: teammateGroupView(group, current.email), teammateInvitations: teammateInvitationsFor(current.member), teammateInvitationsSent: teammateInvitationsSentBy(current.email) };
       }
       if (route === "/me/passion-superman/seen" && method === "POST") {
         if (!signedIn()) throw new Error("Sign in to view your award.");
         var awards = FBAttendanceAwards.reconcile(d.roster, d.accounts, Date.now(), previewFrequencies(d));
-        var award = awards.states[role()];
+        var award = awards.states[identity()];
         if (!award || !award.unlocked) throw new Error("This award belongs to the current attendance top three.");
-        d.accounts.find(function (account) { return account.id === role(); }).passionSupermanSeenAt = Date.now();
+        d.accounts.find(function (account) { return account.id === identity(); }).passionSupermanSeenAt = Date.now();
         persist();
         return {seen:true, alreadySeen:!award.unseen};
       }
       if ((route === "/me/passion-star/seen" || route === "/me/passion-ultra/seen") && method === "POST") {
         if (!signedIn()) throw new Error("Sign in to view your award.");
-        var awardAccount = d.accounts.find(function(a) { return a.id === role(); });
+        var awardAccount = d.accounts.find(function(a) { return a.id === identity(); });
         var personalAward = FBAttendanceAwards.reconcilePersonal(awardAccount, Number(awardAccount.previewStreak) || 0);
         var ultra = route === "/me/passion-ultra/seen", state = ultra ? personalAward.ultra : personalAward.star;
         if (!state.unlocked) throw new Error("This award has not been unlocked yet.");
@@ -403,7 +431,7 @@
         });
         if (joinRequests.some(function (name) { return (body.confirmJoinRequests || []).indexOf(name) < 0; })) return { confirmationRequired: joinRequests };
         d.preferredTeammates = d.preferredTeammates || {};
-        d.preferredTeammates[role()] = selected;
+        d.preferredTeammates[identity()] = selected;
         d.teammateInvitations = d.teammateInvitations.filter(function (invitation) {
           return invitation.status !== "pending" || invitation.fromUserId !== current.email || selected.some(function (name) { return name.toLowerCase() === invitation.toMember.toLowerCase(); });
         });
@@ -446,7 +474,7 @@
         if (!pending) throw new Error("That invitation is no longer pending. Refresh to see the latest team.");
         pending.status = "cancelled";
         pending.respondedAt = Date.now();
-        if (d.preferredTeammates) d.preferredTeammates[role()] = (d.preferredTeammates[role()] || []).filter(function (name) { return previewNorm(name) !== previewNorm(pending.toMember); });
+        if (d.preferredTeammates) d.preferredTeammates[identity()] = (d.preferredTeammates[identity()] || []).filter(function (name) { return previewNorm(name) !== previewNorm(pending.toMember); });
         persist();
         return { ok: true };
       }
@@ -486,15 +514,22 @@
         return { invitationAction: invitation.status, account: recipient, teammateGroup: teammateGroupView(joinedGroup, recipient.email), teammateInvitations: teammateInvitationsFor(recipient.member), teammateInvitationsSent: teammateInvitationsSentBy(recipient.email) };
       }
       if (route === "/roster" && method === "PUT") { d.roster = body.roster; result = { version: d.version + 1 }; }
-      else if (route === "/accounts" && method === "GET") { if (role() === "player") throw new Error("Admin preview required."); return { accounts: d.accounts }; }
+      else if (route === "/accounts" && method === "GET") { if (role() !== "admin" && role() !== "leader") throw new Error("Admin preview required."); return { accounts: d.accounts }; }
       else if (route.indexOf("/accounts/") === 0) {
         var id = route.split("/")[2], a = d.accounts.find(function (x) { return x.id === id; });
         if (!a) throw new Error("Account not found.");
-        if (method === "DELETE") {
+        if (route.endsWith("/role") && method === "PUT") {
+          if (role() !== "leader") throw new Error("Only Harry Xu, the Admin Manager, can appoint or remove admins.");
+          if (a.id === "leader" || a.role === "leader") throw new Error("The Admin Manager role cannot be changed.");
+          if (!body || ["player", "admin", "retired_admin"].indexOf(body.role) < 0) throw new Error("Choose Member, Admin or Retired Admin.");
+          d.roleHistory = d.roleHistory || [];
+          d.roleHistory.push({userId:a.id, from:a.role, to:body.role, by:identity(), at:Date.now()});
+          a.role = body.role; result = {account:Object.assign({}, a)};
+        } else if (method === "DELETE") {
           if (a.role === "leader" || (a.role === "admin" && role() !== "leader")) throw new Error("This role cannot remove that account.");
           d.accounts = d.accounts.filter(function (x) { return x !== a; });
-        } else if (method === "PUT") a.member = body.member;
-        result = {};
+        } else if (method === "PUT") { if (body && Object.prototype.hasOwnProperty.call(body, "role")) throw new Error("Use the Admin Manager role control."); a.member = body.member; }
+        result = result || {};
       } else if (route === "/schedule" && method === "GET") {
         var month = url.searchParams.get("month"), dates = [], count = new Date(Number(month.slice(0, 4)), Number(month.slice(5)), 0).getDate();
         for (var n = 1; n <= count; n++) { var date = month + "-" + String(n).padStart(2, "0"), scheduledGame = game(date), isPublished = !!scheduledGame.draw && scheduledGame.draw.published !== false; if (kind(date)) dates.push({ date: date, kind: kind(date), drawn: isPublished, hasDraft: !!scheduledGame.draw && !isPublished && (role() === "admin" || role() === "leader"), joined: scheduledGame.joined.length }); }
@@ -508,7 +543,7 @@
       } else if (route === "/game" && method === "GET") {
         var selected = url.searchParams.get("date"), v = view(selected || dateAt(0)); if (!selected) v.upcoming = view(dateAt(1)); return v;
       } else if (/^\/game\/\d{4}-\d{2}-\d{2}\//.test(route)) {
-        var date = route.split("/")[2], action = route.split("/")[3], g = game(date), id = "preview-" + role();
+        var date = route.split("/")[2], action = route.split("/")[3], g = game(date), id = "preview-" + identity();
         if (action === "friends") {
           if (!signedIn()) throw new Error("Sign in first.");
           if (isSuspended(user())) throw new Error("Game sign-ups are unavailable for your account.");
@@ -550,6 +585,7 @@
               g.joined.push(Object.assign({}, entry, account, { id: "preview-" + account.id, ownerEmail: me.email, tier: entry ? entry.tier : "U", position: FB.position(entry) }));
             } else {
               if (named.length) throw new Error("The name belongs to an existing account. Check the grade or choose the account from the list.");
+              if ((d.memberSuspensions || {})[previewNorm(name)] === true) throw new Error("This member is suspended from games.");
               if (g.joined.some(function(p) { return previewNorm(p.name) === previewNorm(name) && (!p.grade || p.grade === grade); })) throw new Error("This player has already joined.");
               if (friendView.friendSignups.length >= 2) throw new Error("You can sign up at most two temporary players per session.");
               g.joined.push({ id: "guest-" + Date.now() + "-" + Math.random().toString(36).slice(2), name: name, grade: grade, tier: "B", position: "c", gender: "", temporaryPlayer: true, ownerEmail: me.email });
@@ -599,7 +635,9 @@
         } else throw new Error("This preview action is unavailable.");
         d.version++; persist(); return Object.assign(view(date), { notifying: 0 });
       } else throw new Error("This preview action is unavailable.");
-      d.version++; persist(); return result;
+      d.version++; persist();
+      if (route.indexOf("/accounts/") === 0 && route.endsWith("/role")) activate();
+      return result;
     }).then(function (result) { return JSON.parse(JSON.stringify(result)); });
   }
   function simulateTeammates(kind) {
@@ -656,7 +694,7 @@
     var d = getData(), current = user(), currentId = current.email;
     d.teammateInvitations = d.teammateInvitations.filter(function (invitation) { return !invitation.demo; });
     d.teammateGroups = d.teammateGroups.filter(function (group) { return !group.demo; });
-    var currentAccount = d.accounts.find(function (account) { return account.id === role(); });
+    var currentAccount = d.accounts.find(function (account) { return account.id === identity(); });
     if (kind === "passion-star" && currentAccount) {
       currentAccount.attendanceCount = 8;
       currentAccount.passionStarUnlockedAt = Date.now();
@@ -717,7 +755,7 @@
   }
   function simulateSuperman(lose) {
     if (!signedIn()) { localStorage.setItem(KEY, "1"); localStorage.setItem(ROLE, "player"); }
-    var d = getData(), me = d.accounts.find(function (account) { return account.id === role(); });
+    var d = getData(), me = d.accounts.find(function (account) { return account.id === identity(); });
     if (!lose) {
       me.previewFrequency = {joined:10,total:10};
       d.accounts.forEach(function(a) { if (a.id.indexOf("demo-superman-rival-") === 0) a.previewFrequency = {joined:1,total:2}; });
@@ -745,7 +783,7 @@
     d.removed = d.removed.filter(function(x) { return x !== date; });
     if (d.added.indexOf(date) < 0) d.added.push(date);
     var g = game(date), entry = d.roster.find(function(p) { return previewNorm(p.name) === previewNorm(me.member); });
-    if (!g.joined.some(function(p) { return previewNorm(p.member || p.name) === previewNorm(me.member); })) g.joined.push(Object.assign({}, entry, me, { id: "preview-" + role() }));
+    if (!g.joined.some(function(p) { return previewNorm(p.member || p.name) === previewNorm(me.member); })) g.joined.push(Object.assign({}, entry, me, { id: "preview-" + identity() }));
     g.passed = g.passed.filter(function(p) { return previewNorm(p.member || p.name) !== previewNorm(me.member); });
     if (!d.accounts.some(function(a) { return a.id === "friend-demo"; })) {
       d.accounts.push({ id: "friend-demo", name: "Demo Friend", fullName: "Demo Friend", grade: "G11", member: "Demo Friend", email: "demo-friend@tsinglan.org", role: "player" });
@@ -757,9 +795,14 @@
     return enabled() && getData().teammateGroups.some(function (group) { return group.demoSessionPair; });
   }
   window.FBPreview = { active: enabled, signedIn: signedIn, enable: enable, stop: stop, user: user, role: role, request: request,
+    veteranSimulation: veteranSimulation,
+    setVeteranSimulation: function(value) {
+      if (!signedIn()) { localStorage.setItem(KEY, "1"); localStorage.setItem(ROLE, "player"); }
+      localStorage.setItem(VETERAN, value ? "1" : "0");
+    },
     simulateUltra: function() {
       if (!signedIn()) { localStorage.setItem(KEY, "1"); localStorage.setItem(ROLE, "player"); }
-      var d = getData(), account = d.accounts.find(function(a) { return a.id === role(); });
+      var d = getData(), account = d.accounts.find(function(a) { return a.id === identity(); });
       account.attendanceCount = Math.max(20, Number(account.attendanceCount) || 0);
       FBAttendanceAwards.reconcilePersonal(account, Number(account.previewStreak) || 0);
       account.passionStarSeenAt = Date.now();
@@ -768,7 +811,11 @@
     simulateSuspension: function() {
       localStorage.setItem(KEY, "1"); localStorage.setItem(ROLE, "player");
       var d = getData(), account = d.accounts.find(function(a) { return a.id === "player"; });
-      account.gameSuspended = !account.gameSuspended; d.version++; persist();
+      var suspended = !isSuspended(account);
+      account.gameSuspended = suspended; d.memberSuspensions = d.memberSuspensions || {};
+      if (suspended) d.memberSuspensions[previewNorm(account.member)] = true;
+      else delete d.memberSuspensions[previewNorm(account.member)];
+      d.version++; persist();
     },
     simulateFriends: simulateFriends, setSessionTime: function(value) { sessionTimeOverride = value; },
     simulateTeammates: simulateTeammates, hasSessionPair: hasSessionPair, simulateSignups: simulateSignups, simulateSuperman: simulateSuperman, activate: activate };
@@ -781,9 +828,9 @@
       FBAuth.applyBodyState();
     }
     var existingRole = document.getElementById("previewRole");
-    if (existingRole) { existingRole.value = role(); return; }
+    if (existingRole) { existingRole.innerHTML = previewOptions(); existingRole.value = identity(); return; }
     var badge = document.createElement("div"); badge.className = "preview-badge";
-    badge.innerHTML = '<label for="previewRole">Preview</label><select id="previewRole" aria-label="Preview role">' + Object.keys(labels).map(function (r) { return '<option value="' + r + '"' + (r === role() ? ' selected' : '') + '>' + labels[r] + '</option>'; }).join("") + '</select><button type="button">Exit</button>';
+    badge.innerHTML = '<label for="previewRole">Preview</label><select id="previewRole" aria-label="Preview role" title="Shows each demo account’s current role. Admin Manager can change roles in Member → Accounts.">' + previewOptions() + '</select><button type="button">Exit</button>';
     badge.querySelector("select").addEventListener("change", function (e) { localStorage.setItem(ROLE, e.target.value); window.location.reload(); });
     badge.querySelector("button").addEventListener("click", stop); document.body.appendChild(badge); document.body.classList.add("ui-preview");
   }

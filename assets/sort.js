@@ -276,7 +276,7 @@
     var people = v.participants || [];
     return '<h3 class="attendance-heading">' + esc(heading) + ' <span class="attendance-count">' + people.length + '</span></h3>' +
       (people.length ? '<ul class="participant-list">' + people.map(function (p) {
-        return '<li>' + esc(p.name) + '</li>';
+        return '<li><span data-member-name="' + esc(p.name) + '">' + esc(p.name) + '</span></li>';
       }).join('') + '</ul>' : '<p class="tn-note">Nobody has joined yet. Be the first!</p>');
   }
 
@@ -438,7 +438,7 @@
       '<span class="team-letter">' + esc(mine.letter) + '</span></h2>' +
       '<ul class="mates">' + names.map(function (p, i) {
         return '<li' + ' class="' + (p.name === me ? 'me ' : '') + (p.lateJoin ? 'late-join' : '') + '"' + ' style="animation-delay:' +
-          (reduce ? 0 : 750 + i * 60) + 'ms"><span>' + esc(p.name) + '</span>' + (p.lateJoin ? '<small class="late-join-label">New</small>' : '') + '</li>';
+          (reduce ? 0 : 750 + i * 60) + 'ms"><span data-member-name="' + esc(p.name) + '">' + esc(p.name) + '</span>' + (p.lateJoin ? '<small class="late-join-label">New</small>' : '') + '</li>';
       }).join("") + '</ul>' + (sessionStarted(state.tonight) ? '' : '<button class="tn-link" data-act="pass" type="button">Leave this session</button>') +
       '<p class="tn-error" id="tnError"></p>';
   }
@@ -910,7 +910,7 @@
   function nameHtml(p) {
     var real = p.member && FB.norm(p.member) !== FB.norm(p.name)
       ? ' <span class="real">' + esc(p.member) + '</span>' : '';
-    return '<span>' + esc(p.name) + real + '</span>';
+    return '<span data-member-name="' + esc(p.member || p.name) + '">' + esc(p.name) + real + '</span>';
   }
   function tierHtml(t) {
     var name = FB.TIER_NAME[t];

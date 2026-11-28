@@ -25,7 +25,7 @@
   var PKCE = "frisbeing.pkce.v1";
   var listeners = [];
 
-  var ROLE_NAME = { leader: "Admin Manager", admin: "Admin", player: "Member" };
+  var ROLE_NAME = { leader: "Admin Manager", admin: "Admin", retired_admin: "Retired Admin", player: "Member" };
   var SCOPE = "openid profile email";
 
   function serverMode() { return !!(SRV.apiBase && String(SRV.apiBase).trim()); }
@@ -132,7 +132,7 @@
         }).join(" ");
     },
     accountRoleLabel: function (role) {
-      return { player: "Member", admin: "admin", leader: "Admin Manager" }[role] || "Member";
+      return { player: "Member", admin: "Admin", leader: "Admin Manager", retired_admin: "Retired Admin" }[role] || "Member";
     },
     serverMode: serverMode,
     configured: configured,
@@ -148,7 +148,7 @@
       };
     },
 
-    /* "leader", "admin" or "player"; null when signed out. */
+    /* Admin Manager, admin, retired admin or member; null when signed out. */
     role: function () {
       var s = readSession();
       if (!s) return null;
@@ -324,4 +324,6 @@
   else document.addEventListener("DOMContentLoaded", function () { Auth.applyBodyState(); });
 
   Auth.refreshAccount();
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) Auth.refreshAccount(); });
+  setInterval(function () { if (!document.hidden && !(root.FBPreview && FBPreview.active())) Auth.refreshAccount(); }, 15000);
 })(window);

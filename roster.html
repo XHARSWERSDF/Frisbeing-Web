@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap">
-<link rel="stylesheet" href="assets/brand.css?v=231">
+<link rel="stylesheet" href="assets/brand.css?v=237">
 <link rel="stylesheet" href="assets/community.css?v=17">
 </head>
 <body>
@@ -47,8 +47,15 @@
         <button type="button" data-tier-filter="U">T4</button>
         <button type="button" data-tier-filter="attendance">By attendance</button>
         <button type="button" data-tier-filter="rate">By attendance rate</button>
+        <button type="button" data-tier-filter="status">Member status</button>
         <button type="button" id="refreshMemberOrder">Refresh list</button>
       </div>
+      <section id="memberStatusInfo" class="member-status-info" aria-labelledby="memberStatusHeading" hidden>
+        <h3 id="memberStatusHeading">Member status</h3>
+        <p class="hint">Choose Active or Suspended to control game access. Accounts and past attendance are kept. Admin accounts are protected.</p>
+        <p id="memberStatusSummary" class="member-status-summary"></p>
+      </section>
+      <p id="memberStatusReport" class="member-status-report" role="status" aria-live="polite" hidden></p>
       <div class="member-list" id="memberList"></div>
       <section class="panel admin-only existing-teams-panel" id="existingTeamsPanel" hidden aria-labelledby="existingTeamsHeading">
         <div class="panel-hd">
@@ -93,6 +100,7 @@
         <div class="panel-hd">
           <h3>Accounts</h3>
         </div>
+        <p class="hint">Only Harry Xu, the Admin Manager, can appoint or remove admins. Retired Admins have member access and a Veteran badge.</p>
         <div class="member-list" id="accountList"></div>
         <div class="report" id="accountsReport"></div>
       </div>
@@ -106,14 +114,15 @@
 <script src="assets/engine.js?v=84"></script>
 <script src="assets/store.js?v=91"></script>
 <script src="assets/auth-config.js"></script>
-<script src="assets/auth.js?v=3"></script>
+<script src="assets/auth.js?v=4"></script>
 <script src="assets/teammate-rules.js?v=2"></script>
 <script src="assets/attendance-awards.js?v=5"></script>
-<script src="assets/preview-mode.js?v=53"></script>
+<script src="assets/preview-mode.js?v=58"></script>
 <script src="assets/navigation.js?v=30"></script>
 <script src="assets/motion.js?v=105"></script>
 <script src="assets/pwa.js?v=2"></script>
-<script src="assets/roster.js?v=95"></script>
-<script src="assets/accounts.js?v=3"></script>
+<script src="assets/roster.js?v=97"></script>
+<script src="assets/accounts.js?v=5"></script>
+<script src="assets/member-honours.js?v=4"></script>
 </body>
 </html>

@@ -7,7 +7,7 @@ const vm = require('node:vm');
 test('published hosts cannot create or activate local preview modes, even with stored preview state', () => {
   const script = fs.readFileSync(path.join(__dirname, '../assets/preview-mode.js'), 'utf8');
   for (const hostname of ['frisbeing.com', 'www.frisbeing.com', 'release.example.com', 'localhost.example.com', '127.0.0.1.example.com', 'xharswersdf.github.io']) {
-    const stored = new Map([['frisbeing.ui-preview.v1', '1'], ['frisbeing.ui-preview.role', 'leader']]);
+    const stored = new Map([['frisbeing.ui-preview.v1', '1'], ['frisbeing.ui-preview.role', 'leader'], ['frisbeing.ui-preview.veteran.v1','1']]);
     const context = {
       location: { protocol: 'https:', hostname },
       localStorage: { removeItem: key => stored.delete(key), getItem: key => stored.get(key) },

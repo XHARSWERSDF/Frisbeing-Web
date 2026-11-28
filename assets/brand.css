@@ -1678,12 +1678,53 @@ body.is-public .head.public-only { display: block; }
   align-items: center; text-align: left;
 }
 .member.account .nm { display: block; min-width: 0; }
+.member.account:not(:has(.position-buttons)) { grid-template-columns: minmax(0, 1fr) auto; }
+.account-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; }
+.account-controls select { max-width: 235px; min-height: 42px; }
+.account-controls .account-role { border-color: #758b7d; }
+/* Keep local simulation overlays away from account-management controls. */
+body:has(#accountsPanel:not([hidden])) > :is(.dev-passion-star-global, .dev-ultra-preview, .dev-superman-controls, .dev-invitation-controls, .dev-suspension-preview) { display: none !important; }
+.ui-preview #accountsPanel { margin-bottom: 90px; }
+.veteran-name { color: #b49448 !important; }
+.veteran-badge { display: inline-flex; vertical-align: middle; align-items: center; gap: 4px; margin-left: 8px; padding: 3px 7px; border: 1px solid #85682f; border-radius: 3px; background: #a17c2412; color: #c2a15b; font: 700 10px/1.2 var(--f-body); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+.veteran-badge svg { width: 12px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.veteran-badge .veteran-star { fill: currentColor; stroke: none; }
+.profile-veteran-honour:not([hidden]) { display: inline-flex; align-items: center; }
+.profile-veteran-honour .veteran-badge { margin-left: 0; padding: 4px 10px; font-size: 12px; }
+.veteran-simulation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 20px; padding-top: 14px; border-top: 1px dashed var(--line); font-size: 12px; }
+.veteran-simulation-controls label { display: inline-flex; align-items: center; gap: 8px; color: var(--silver); cursor: pointer; }
+.veteran-simulation-controls input { accent-color: #b49448; width: 16px; height: 16px; }
+.veteran-simulation-controls small { color: var(--mist); }
+button.veteran-badge { cursor: pointer; animation: passion-copy-in .6s ease-out both; }
+button.veteran-badge:hover { color: #e0c17c; border-color: currentColor; background: #b4944822; }
+button.veteran-badge:focus-visible { outline: 2px solid #c2a15b; outline-offset: 4px; }
+.veteran-award-dialog { border-color: #987537; }
+.veteran-award-dialog .passion-star-scene::before { background: radial-gradient(ellipse at 50% 37%, #ae84372e, transparent 47%), linear-gradient(160deg, #19271b, #08140f 70%); }
+.veteran-award-dialog .passion-star-emblem { width: 148px; height: 148px; color: #b49448; filter: drop-shadow(0 0 25px #b494485e); animation: veteran-crest-in 1.3s cubic-bezier(.18,.8,.2,1) both; }
+.veteran-award-dialog .passion-star-emblem circle { stroke: #c2a15b55; stroke-dasharray: 327; stroke-dashoffset: 327; }
+.veteran-award-dialog .veteran-shield { fill: #172318; stroke: #b49448; stroke-width: 2; stroke-dasharray: 310; stroke-dashoffset: 310; animation: veteran-shield-trace 1.6s .2s ease-out both; }
+.veteran-award-dialog .veteran-star-core { fill: #d8bb79; transform-origin: 60px 56px; animation: veteran-star-in .8s .65s cubic-bezier(.18,.8,.2,1) both; }
+.veteran-award-dialog .passion-star-orbit-one { display: block; border-color: #9c7a3c66; }
+.veteran-award-dialog .passion-star-orbit-two { width: 240px; height: 240px; border-color: #9c7a3c33; }
+.veteran-award-dialog .passion-star-rays { background: radial-gradient(circle, #b4944830, #b4944810 42%, transparent 70%); }
+.veteran-award-dialog .passion-star-kicker { color: #b49448; }
+.veteran-award-dialog .passion-star-scene h2 { color: #dfc58b; text-shadow: 0 0 30px #b4944840; }
+.veteran-award-dialog .passion-star-copy { color: #b9bcac; }
+@keyframes veteran-crest-in { from { opacity: 0; translate: 0 20px; scale: .35; rotate: -18deg; } 65% { opacity: 1; scale: 1.08; rotate: 3deg; } to { opacity: 1; translate: 0 0; scale: 1; rotate: 0deg; } }
+@keyframes veteran-shield-trace { to { stroke-dashoffset: 0; } }
+@keyframes veteran-star-in { from { opacity: 0; transform: scale(.35); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .veteran-award-dialog *, button.veteran-badge { animation: none !important; }
+  .veteran-award-dialog .veteran-shield, .veteran-award-dialog .passion-star-emblem circle { stroke-dashoffset: 0; }
+}
 .member.account .sub {
   display: inline; margin: 0 0 0 12px; font-family: var(--f-body); font-size: inherit;
   letter-spacing: normal;
 }
 @media (max-width: 720px) {
-  .member.account:not(:has(.position-buttons)) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .member.account:not(:has(.position-buttons)) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .account-controls { justify-content: flex-start; }
+  .account-controls select { flex: 1 1 150px; max-width: 100%; min-width: 0; }
   .member.account .del { grid-column: auto; }
 }
 
@@ -1841,6 +1882,17 @@ body.is-public .head.public-only { display: block; }
 .game-suspension-control, .game-suspension-spacer { flex: 0 0 62px; width: 62px; margin-left: 12px; }
 .game-suspension-control { display: grid; justify-items: center; gap: 4px; font: 400 10px/1.2 var(--f-body); }
 .game-suspension-control input { width: 20px; height: 20px; accent-color: var(--warn); cursor: pointer; }
+.member-status-info { margin-bottom: 20px; }
+.member-status-info h3 { margin: 0 0 10px; }
+.member-status-summary { color: var(--silver); font-size: 13px; }
+.member-status-report { margin: 16px 0; color: var(--silver); font-size: 13px; }
+.member-status-report.is-error { color: var(--warn); }
+#memberList .member.member-status-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); text-align: left; }
+#memberList .member.member-status-row > .nm { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.member-status-choice { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.member-status-choice .member-status-select { width: 150px; max-width: 44vw; min-height: 42px; color: #c4dfc6; border-color: #587f60; }
+.member-status-row.is-suspended .member-status-select { color: #e3b895; border-color: #906348; }
+.member-status-choice small { color: var(--mist); font-size: 10px; }
 .dev-suspension-preview { position: fixed; z-index: 100; bottom: 12px; left: 50%; transform: translateX(-50%); padding: 10px 14px; background: var(--ink); color: var(--chalk); border: 1px solid var(--silver); cursor: pointer; }
 
 .friend-signup .btn { font-size: 14px; padding: 12px 20px; }

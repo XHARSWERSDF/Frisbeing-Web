@@ -49,14 +49,59 @@ so it starts with the squad already in it.
 
 ## Who is who
 
-Roles come from the sign-up address, set at the top of `server.js`:
+Harry Xu's Admin Manager role is fixed to his verified school address. Other
+roles are appointed by Harry in **Member → Accounts**, using the role dropdown
+next to each account. The server checks this permission on every role change:
 
 - `LEADER_EMAIL` — the supreme leader
-- `ADMIN_EMAILS` — the admins
-- every other `@tsinglan.org` address — a player
+- `ADMIN_EMAILS` — initial admins, until Harry changes their appointment
+- `admin` — an appointed admin with the existing admin permissions
+- `retired_admin` — a Retired Admin with regular member permissions, a dark-gold
+  name and a shield/star **Veteran** badge
+- `player` — a regular member
 
-They are read on every request, so editing the list changes existing accounts
-straight away.
+Harry can designate former admins as Retired Admin without temporarily granting
+admin access. He may reappoint a retired admin, or select Member to remove
+admin access without Veteran recognition.
+His own Admin Manager role cannot be changed or removed through these controls.
+Appointments are saved by email in `roleAssignments`, with a `roleHistory`
+audit record in the private data file. Overrides survive server restarts,
+sign-ins and account deletion/recreation; an initial admin who is removed does
+not regain privileges from `ADMIN_EMAILS`. Already-issued tokens immediately
+use the updated server role. Open pages refresh their role when brought to the
+foreground and every 15 seconds. No account is changed simply by deploying this
+feature.
+
+`GET /member-honours` supplies public Veteran display names only, with no email
+addresses, account IDs or tiers. Dark-gold names appear in Accounts, the member
+roster, profiles, teammate chips and game player/team lists. The Veteran badge
+appears in My Profile's honours area alongside the attendance awards.
+Clicking Veteran replays a dark-gold shield reveal using the same visual style
+as the attendance honours. It supports the close button, Escape and reduced
+motion preferences.
+On localhost, **Simulate Veteran** in the profile panel toggles the Veteran
+appearance on/off; switching it on also plays the reveal. This is a browser-only
+visual override: it does not change account roles or admin permissions. Exiting
+preview clears it, and production hosts never expose or apply this simulation.
+
+## Member status on the roster
+
+Admins and the Admin Manager can open **Member → Member status** to see every
+roster member as Active or Suspended and change that status with a dropdown.
+Suspension restricts game access, removes the member from current/unfinalized
+future signups and team assignments, and blocks friend signup on their behalf.
+Accounts and finalized attendance remain available. Restoring Active reopens
+game access; it does not automatically sign the member up again.
+
+Status also works before account registration. Roster-level suspension is kept
+in the private data file's `memberSuspensions` map and applies when a member's
+account links to that roster name. Admin and Admin Manager accounts are
+protected from suspension. The existing By attendance checkbox uses the same
+status. The roster view refreshes in the background and with **Refresh list**.
+
+`GET /roster-attendance` includes `canSuspend` and `gameSuspended` for admins;
+`PUT /game-suspension` accepts `{ name, suspended: true | false }`. Members and
+visitors cannot access the status administration endpoints.
 
 ## The member directory
 
@@ -208,6 +253,7 @@ browser's developer tools. No token → `401`; a player's token → `403`.
 | `DELETE /teams` | — | `{ "version": 10 }` |
 | `GET /accounts` | — | `{ "accounts": [{ "id", "email", "name", "role", "member", "linkedByHand", "createdAt" }] }` |
 | `PUT /accounts/:id` | `{ "member": "Name" }`, or `null` to unlink | the updated account; `409` if that name is linked to someone else |
+| `PUT /accounts/:id/role` | `{ "role": "admin" \| "player" \| "retired_admin" }` | **Admin Manager only**; persists the appointment, returns the updated account; Harry's role is protected |
 | `DELETE /accounts/:id` | — | `{}`; the supreme leader's account cannot be removed, and only the supreme leader can remove an admin's |
 
 A `PUT /roster` in which any member has no valid tier is refused with `400`:

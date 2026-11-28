@@ -59,9 +59,8 @@ const ENTRA_JWKS_URL = process.env.ENTRA_JWKS_URL ||
   (ENTRA_TENANT_ID ? "https://login.microsoftonline.com/" + ENTRA_TENANT_ID + "/discovery/v2.0/keys" : "");
 
 /* ----------------------------------------------------------------- roles --
-   Who runs the club, by school address. Read on every request, so editing
-   this list takes effect at once, including for accounts that already
-   exist. Every other school address that signs up is a player. */
+   Harry's manager role is protected. Persisted appointments override the
+   initial admin list and are checked on every authenticated request. */
 
 const EMAIL_DOMAIN = "@tsinglan.org";
 const LEADER_EMAIL = "harry.xu_27@tsinglan.org";   /* the supreme leader */
@@ -74,6 +73,8 @@ const ADMIN_EMAILS = [
 
 function roleFor(email) {
   if (email === LEADER_EMAIL) return "leader";
+  const assigned = db.roleAssignments && db.roleAssignments[email];
+  if (["player", "admin", "retired_admin"].includes(assigned)) return assigned;
   if (ADMIN_EMAILS.includes(email)) return "admin";
   return "player";
 }
@@ -141,6 +142,9 @@ function load() {
   /* Accounts arrived after the roster, so older data files have neither. */
   if (!Array.isArray(db.users)) db.users = [];
   if (!db.sessions || typeof db.sessions !== "object") db.sessions = {};
+  if (!db.roleAssignments || typeof db.roleAssignments !== "object" || Array.isArray(db.roleAssignments)) db.roleAssignments = {};
+  if (!Array.isArray(db.roleHistory)) db.roleHistory = [];
+  if (!db.memberSuspensions || typeof db.memberSuspensions !== "object" || Array.isArray(db.memberSuspensions)) db.memberSuspensions = {};
   if (!Array.isArray(db.teammateInvitations)) db.teammateInvitations = [];
   if (!Array.isArray(db.teammateGroups)) db.teammateGroups = [];
   if (!Array.isArray(db.feedback)) db.feedback = [];
@@ -466,7 +470,8 @@ function signupFullNames(user) {
 }
 function signupAccountGrade(user) { return signupGrade((directory[user.email] || {}).grade || user.grade); }
 
-function gameSuspended(user) { return !!user && roleFor(user.email) === "player" && user.gameSuspended === true; }
+function rosterSuspended(name) { return !!name && db.memberSuspensions[FB.norm(name)] === true; }
+function gameSuspended(user) { return !!user && ["player", "retired_admin"].includes(roleFor(user.email)) && (user.gameSuspended === true || rosterSuspended(user.member || user.name)); }
 
 function accountView(user) {
   return {
@@ -647,7 +652,7 @@ function joinedPlayers(game, preferredTeamsEnabled = !game.draw || game.draw.pre
   for (const [userId, answer] of Object.entries(game.rsvps)) {
     if (answer !== "in") continue;
     const user = db.users.find((u) => u.id === userId);
-    if (!user) continue;
+    if (!user || gameSuspended(user)) continue;
     const entry = user.member && db.roster.find((m) => FB.norm(m.name) === FB.norm(user.member));
     out.push({
       id: user.id,
@@ -659,7 +664,7 @@ function joinedPlayers(game, preferredTeamsEnabled = !game.draw || game.draw.pre
       teammateGroupId: preferredTeamsEnabled ? (teammateGroupFor(user.id) || {}).id || null : null
     });
   }
-  for (const guest of game.guests || []) out.push({ id: guest.id, name: guest.name, member: null, tier: "B", gender: "", position: "c", teammateGroupId: null });
+  for (const guest of game.guests || []) if (!rosterSuspended(guest.name)) out.push({ id: guest.id, name: guest.name, member: null, tier: "B", gender: "", position: "c", teammateGroupId: null });
   const pairs = game.draw && game.draw.separatePairs || [];
   out.forEach(p => { p.separateFrom = pairs.filter(pair => pair.includes(p.id)).map(pair => pair.find(id => id !== p.id)); });
   return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -899,6 +904,11 @@ const server = http.createServer(async (req, res) => {
         teams: db.teams,
         updatedAt: db.updatedAt
       });
+    }
+
+    if (route === "/member-honours" && req.method === "GET") {
+      // Display honours are public; never return account IDs, emails or tiers.
+      return send(res, 200, { veterans: db.users.filter(u => u.member && roleFor(u.email) === "retired_admin" && db.roster.some(m => FB.norm(m.name) === FB.norm(u.member))).map(u => ({ name: u.member })) });
     }
 
     if (route === "/gear-products" && req.method === "GET") {
@@ -1342,18 +1352,20 @@ const server = http.createServer(async (req, res) => {
       const who = whoIs(req);
       if (!runsTheClub(who)) return refuse(res, who);
       const body = await readBody(req);
-      const target = db.users.find(u => u.member && FB.norm(u.member) === FB.norm(body.name || ""));
-      if (!target || roleFor(target.email) !== "player" || typeof body.suspended !== "boolean") return send(res, 400, { error: "Choose a Member account and a suspension status." });
-      target.gameSuspended = body.suspended;
+      const member = db.roster.find(m => FB.norm(m.name) === FB.norm(body && body.name || ""));
+      const targets = member ? db.users.filter(u => u.member && FB.norm(u.member) === FB.norm(member.name)) : [];
+      if (!member || targets.some(u => !["player", "retired_admin"].includes(roleFor(u.email))) || typeof body.suspended !== "boolean") return send(res, 400, { error: "Choose a Member from the roster and a suspension status. Admin accounts are protected." });
+      if (body.suspended) db.memberSuspensions[FB.norm(member.name)] = true;
+      else delete db.memberSuspensions[FB.norm(member.name)];
+      targets.forEach(target => { target.gameSuspended = body.suspended; });
       if (body.suspended) for (const [date, game] of Object.entries(db.games)) {
         if (date < clubDate() || game.attendanceFinalizedAt) continue;
-        if (game.rsvps[target.id] === "in") {
-          game.rsvps[target.id] = "out";
-          if (game.draw) game.draw.teams = FB.refreshDrawAttendance(game.draw.teams, joinedPlayers(game)).teams;
-        }
+        targets.forEach(target => { if (game.rsvps[target.id] === "in") game.rsvps[target.id] = "out"; });
+        if (game.guests) game.guests = game.guests.filter(guest => FB.norm(guest.name) !== FB.norm(member.name));
+        if (game.draw) game.draw.teams = FB.refreshDrawAttendance(game.draw.teams, joinedPlayers(game)).teams;
       }
       db.gamesVersion++; db.version++; save();
-      return send(res, 200, { name: target.member, gameSuspended: gameSuspended(target) });
+      return send(res, 200, { name: member.name, gameSuspended: body.suspended });
     }
 
     if (route === "/roster-attendance" && req.method === "PUT") {
@@ -1376,7 +1388,7 @@ const server = http.createServer(async (req, res) => {
       const frequencies = attendanceFrequencies();
       return send(res, 200, { members: db.roster.map((member) => {
         const account = db.users.find((user) => user.member && FB.norm(user.member) === FB.norm(member.name));
-        return { name: member.name, attendanceFrequency: account ? frequencies[account.id] : null, canSuspend: !!account && roleFor(account.email) === "player", gameSuspended: gameSuspended(account), attendanceCount: Math.max(0, Number(account && account.attendanceCount) || 0), walkInCount: Math.max(0, Number((db.walkInCounts || {})[FB.norm(member.name)]) || 0) };
+        return { name: member.name, attendanceFrequency: account ? frequencies[account.id] : null, canSuspend: !account || ["player", "retired_admin"].includes(roleFor(account.email)), gameSuspended: account ? gameSuspended(account) : rosterSuspended(member.name), attendanceCount: Math.max(0, Number(account && account.attendanceCount) || 0), walkInCount: Math.max(0, Number((db.walkInCounts || {})[FB.norm(member.name)]) || 0) };
       }) });
     }
 
@@ -1430,6 +1442,28 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    const accountRole = /^\/accounts\/([a-f0-9]{16})\/role$/.exec(route);
+    if (accountRole && req.method === "PUT") {
+      let who = whoIs(req);
+      if (!who) return refuse(res, who);
+      if (who.role !== "leader") return send(res, 403, { error: "Only Harry Xu, the Admin Manager, can appoint or remove admins." });
+      const body = await readBody(req);
+      who = whoIs(req);
+      if (!who || who.role !== "leader") return send(res, 403, { error: "Admin Manager access is required." });
+      const user = db.users.find(u => u.id === accountRole[1]);
+      if (!user) return send(res, 404, { error: "No such account." });
+      if (user.email === LEADER_EMAIL) return send(res, 403, { error: "Harry Xu's Admin Manager role cannot be changed." });
+      if (!body || !["player", "admin", "retired_admin"].includes(body.role)) return send(res, 400, { error: "Choose Member, Admin or Retired Admin." });
+      const previous = roleFor(user.email);
+      if (previous !== body.role) {
+        db.roleAssignments[user.email] = body.role;
+        db.roleHistory.push({ userId:user.id, email:user.email, from:previous, to:body.role, by:who.user.id, at:Date.now() });
+        db.version++;
+        save();
+      }
+      return send(res, 200, { account: { id:user.id, ...accountView(user) } });
+    }
+
     const one = /^\/accounts\/([a-f0-9]{16})$/.exec(route);
 
     if (one && req.method === "PUT") {
@@ -1438,6 +1472,7 @@ const server = http.createServer(async (req, res) => {
       const user = db.users.find((u) => u.id === one[1]);
       if (!user) return send(res, 404, { error: "No such account." });
       const body = await readBody(req);
+      if (body && Object.prototype.hasOwnProperty.call(body, "role")) return send(res, 400, { error: "Use the Admin Manager's role control to change roles." });
       let member = null;
       if (body.member) {
         const entry = db.roster.find((m) => FB.norm(m.name) === FB.norm(body.member));
@@ -1604,6 +1639,7 @@ const server = http.createServer(async (req, res) => {
           game.friendAccountOwners[friend.id] = who.user.id;
         } else {
           if (sameName.length) return send(res, 409, { error: "The name belongs to an existing account. Check the grade or choose the account from the list." });
+          if (rosterSuspended(name)) return send(res, 403, { error: "This member is suspended from games." });
           if (game.guests.some(g => FB.norm(g.name) === FB.norm(name) && (!g.grade || g.grade === grade))) return send(res, 409, { error: "This player has already joined." });
           if (game.guests.filter(g => g.ownerId === who.user.id).length >= 2) return send(res, 400, { error: "You can sign up at most two temporary players per session." });
           game.guests.push({ id: "guest-" + crypto.randomBytes(16).toString("hex"), name, grade, ownerId: who.user.id });

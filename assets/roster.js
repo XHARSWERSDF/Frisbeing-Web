@@ -21,6 +21,7 @@
   var suspensionStates = Object.create(null);
   var filterRequest = 0;
   var displayedTier = Object.create(null);
+  var statusSaving = 0, statusRevision = 0, statusRefreshing = false;
 
   var isAdmin = function () { return window.FBAuth && FBAuth.isAdmin(); };
 
@@ -128,7 +129,7 @@
     syncDisplayedTiers();
     var rank = { A: 0, I: 1, B: 2, U: 3 };
     return roster.filter(function (member) {
-      return tierFilter === "all" || tierFilter === "tier" || ((tierFilter === "attendance" || tierFilter === "rate") && isAdmin()) || displayedTier[memberKey(member)] === tierFilter;
+      return tierFilter === "all" || tierFilter === "tier" || ((tierFilter === "attendance" || tierFilter === "rate" || tierFilter === "status") && isAdmin()) || displayedTier[memberKey(member)] === tierFilter;
     }).sort(function (a, b) {
       var attendanceOrder = tierFilter === "attendance" && isAdmin()
         ? (attendanceCounts[memberKey(b)] || 0) - (attendanceCounts[memberKey(a)] || 0) : 0;
@@ -146,30 +147,59 @@
   }
 
   var filterEl = el("rosterFilters");
+  function applyMemberDetails(data) {
+    attendanceCounts = Object.create(null);
+    (data.members || []).forEach(function (member) {
+      attendanceFrequencies[memberKey(member)] = member.attendanceFrequency || null;
+      suspensionStates[memberKey(member)] = { canSuspend: !!member.canSuspend, suspended: !!member.gameSuspended };
+      attendanceCounts[memberKey(member)] = Math.max(0, Number(member.attendanceCount) || 0);
+      walkInCounts[memberKey(member)] = Math.max(0, Number(member.walkInCount) || 0);
+    });
+  }
+  function statusReport(message, error) {
+    var report = el("memberStatusReport");
+    report.hidden = !message; report.textContent = message || "";
+    report.classList.toggle("is-error", !!error);
+  }
+  function updateStatusSummary() {
+    var suspended = roster.filter(function(m) { return (suspensionStates[memberKey(m)] || {}).suspended; }).length;
+    el("memberStatusSummary").textContent = (roster.length - suspended) + " Active · " + suspended + " Suspended";
+  }
+  function refreshMemberStatuses() {
+    if (tierFilter !== "status" || !isAdmin() || statusSaving || statusRefreshing || (document.activeElement && document.activeElement.matches(".member-status-select"))) return;
+    var request = filterRequest, revision = statusRevision;
+    statusRefreshing = true;
+    FBStore._request("/roster-attendance").then(function(data) {
+      if (request !== filterRequest || revision !== statusRevision || statusSaving || tierFilter !== "status" || !isAdmin() || (document.activeElement && document.activeElement.matches(".member-status-select"))) return;
+      applyMemberDetails(data); paint();
+    }).catch(function(error) {
+      if (tierFilter === "status" && isAdmin()) statusReport(error.message || "Could not refresh member statuses.", true);
+    }).finally(function() { statusRefreshing = false; });
+  }
   filterEl.addEventListener("click", function (event) {
     var button = event.target.closest("button[data-tier-filter]");
     if (!button || !isAdmin()) return;
     var requestId = ++filterRequest;
     var selected = button.getAttribute("data-tier-filter");
-    if (selected !== "attendance" && selected !== "rate") { tierFilter = selected; paint(); return; }
+    if (statusSaving) return;
+    if (selected !== "attendance" && selected !== "rate" && selected !== "status") { tierFilter = selected; paint(); return; }
     button.disabled = true;
     FBStore._request("/roster-attendance").then(function (data) {
       if (requestId !== filterRequest || !isAdmin()) return;
-      attendanceCounts = Object.create(null);
-      (data.members || []).forEach(function (member) {
-        attendanceFrequencies[memberKey(member)] = member.attendanceFrequency || null;
-        suspensionStates[memberKey(member)] = { canSuspend: !!member.canSuspend, suspended: !!member.gameSuspended };
-        attendanceCounts[memberKey(member)] = Math.max(0, Number(member.attendanceCount) || 0);
-        walkInCounts[memberKey(member)] = Math.max(0, Number(member.walkInCount) || 0);
-      });
+      applyMemberDetails(data);
+      statusReport("");
       tierFilter = selected;
       paint();
     }).catch(function (error) {
-      if (requestId === filterRequest) say(rosReport, [{ kind: "bad", html: esc(error.message || "Could not load attendance.") }]);
+      if (requestId === filterRequest) {
+        if (selected === "status") statusReport(error.message || "Could not load member statuses.", true);
+        else say(rosReport, [{ kind: "bad", html: esc(error.message || "Could not load attendance.") }]);
+      }
     }).finally(function () { button.disabled = false; });
   });
   el("refreshMemberOrder").addEventListener("click", function () {
     refreshDisplayedTiers();
+    if (tierFilter === "status") { refreshMemberStatuses(); return; }
     paint();
   });
 
@@ -192,6 +222,9 @@
 
   function paint() {
     if (!isAdmin()) { tierFilter = "all"; attendanceCounts = Object.create(null); }
+    el("memberStatusInfo").hidden = tierFilter !== "status" || !isAdmin();
+    if (!isAdmin()) statusReport("");
+    if (tierFilter === "status") updateStatusSummary();
     var n = roster.length;
 
     /* A leader can edit all day and wonder why nobody else sees it. Say so. */
@@ -261,6 +294,7 @@
 
       var nm = document.createElement("span");
       nm.className = "nm";
+      nm.setAttribute("data-member-name", m.name);
       nm.textContent = m.name;
       if (isAdmin() && (tierFilter === "attendance" || tierFilter === "rate")) {
         var count = attendanceCounts[memberKey(m)] || 0;
@@ -276,6 +310,33 @@
         nm.appendChild(attendance);
       }
       row.appendChild(nm);
+      if (isAdmin() && tierFilter === "status") {
+        row.classList.add("member-status-row");
+        var currentStatus = suspensionStates[memberKey(m)] || {canSuspend:false,suspended:false};
+        row.classList.toggle("is-suspended", currentStatus.suspended);
+        var choice = document.createElement("div"); choice.className = "member-status-choice";
+        var select = document.createElement("select"); select.className = "member-status-select";
+        select.setAttribute("aria-label", "Member status for " + m.name);
+        [["active", "Active"], ["suspended", "Suspended"]].forEach(function(spec) {
+          var option = document.createElement("option"); option.value = spec[0]; option.textContent = spec[1]; select.appendChild(option);
+        });
+        select.value = currentStatus.suspended ? "suspended" : "active";
+        select.disabled = !currentStatus.canSuspend;
+        choice.appendChild(select);
+        if (!currentStatus.canSuspend) { var note = document.createElement("small"); note.textContent = "Protected admin account"; choice.appendChild(note); }
+        select.addEventListener("change", function() {
+          var suspended = select.value === "suspended";
+          statusSaving++; statusRevision++; select.disabled = true; statusReport("Saving status for " + m.name + "…");
+          FBStore._request("/game-suspension", {method:"PUT", body:{name:m.name,suspended:suspended}}).then(function(data) {
+            currentStatus.suspended = !!data.gameSuspended;
+            select.value = currentStatus.suspended ? "suspended" : "active";
+            row.classList.toggle("is-suspended", currentStatus.suspended); updateStatusSummary();
+            statusReport(m.name + " is now " + (currentStatus.suspended ? "Suspended." : "Active."));
+          }).catch(function(error) { select.value = currentStatus.suspended ? "suspended" : "active"; statusReport(error.message || "Could not update member status.", true); })
+            .finally(function() { statusSaving--; select.disabled = !currentStatus.canSuspend; });
+        });
+        row.appendChild(choice); listEl.appendChild(row); return;
+      }
       if (isAdmin() && tierFilter === "rate") {
         listEl.appendChild(row);
         return;
@@ -536,7 +597,7 @@
   });
 
   window.setInterval(function () {
-    if (document.visibilityState === "visible" && isAdmin()) loadExistingTeams();
+    if (document.visibilityState === "visible" && isAdmin()) { loadExistingTeams(); refreshMemberStatuses(); }
   }, 20000);
 
   /* Someone else added a member: fold it in without losing what is on screen. */

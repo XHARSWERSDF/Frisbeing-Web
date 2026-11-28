@@ -71,7 +71,7 @@
     }
 
     /* Unlinked accounts first: they are the ones that need a leader. */
-    var rank = { leader: 0, admin: 1, player: 2 };
+    var rank = { leader: 0, admin: 1, retired_admin: 2, player: 3 };
     accounts.slice().sort(function (a, b) {
       return (a.member ? 1 : 0) - (b.member ? 1 : 0) ||
         rank[a.role] - rank[b.role] || a.name.localeCompare(b.name);
@@ -81,9 +81,24 @@
 
       var who = document.createElement("span");
       who.className = "nm";
-      who.innerHTML = esc(a.name) +
+      who.innerHTML = '<span class="account-name" data-member-name="' + esc(a.member || a.name) + '"' + (a.role === "retired_admin" ? ' data-veteran="true"' : '') + '>' + esc(a.name) + '</span>' +
         '<span class="sub">' + esc(a.email) + " · " + esc(FBAuth.ROLE_NAME[a.role] || a.role) + "</span>";
       row.appendChild(who);
+
+      var controls = document.createElement("div");
+      controls.className = "account-controls";
+      if (FBAuth.isSupremeLeader() && a.role !== "leader") {
+        var rolePick = document.createElement("select");
+        rolePick.className = "account-role";
+        rolePick.setAttribute("aria-label", "Role for " + a.name);
+        [["player", "Member"], ["admin", "Admin"], ["retired_admin", "Retired Admin · Veteran"]].forEach(function (spec) {
+          var option = document.createElement("option");
+          option.value = spec[0]; option.textContent = spec[1]; option.selected = spec[0] === a.role;
+          rolePick.appendChild(option);
+        });
+        rolePick.addEventListener("change", function () { changeRole(a, rolePick.value, rolePick); });
+        controls.appendChild(rolePick);
+      }
 
       var pick = document.createElement("select");
       pick.setAttribute("aria-label", "Squad-list entry for " + a.name);
@@ -101,7 +116,7 @@
         pick.appendChild(o);
       });
       pick.addEventListener("change", function () { link(a, pick.value); });
-      row.appendChild(pick);
+      controls.appendChild(pick);
 
       var del = document.createElement("button");
       del.className = "del";
@@ -115,9 +130,22 @@
         del.disabled = true;
         del.style.visibility = "hidden";
       }
-      row.appendChild(del);
+      controls.appendChild(del);
+      row.appendChild(controls);
 
       listEl.appendChild(row);
+    });
+  }
+
+  function changeRole(a, role, pick) {
+    pick.disabled = true;
+    FBStore._request("/accounts/" + a.id + "/role", { method:"PUT", body:{role:role} }).then(function () {
+      say("good", "<b>" + esc(a.name) + "</b> is now <b>" + esc(FBAuth.ROLE_NAME[role]) + "</b>." + (role === "retired_admin" ? " Veteran recognition is shown; admin permissions are removed." : ""));
+      document.dispatchEvent(new Event("member-roles-changed"));
+      load();
+    }, function (err) {
+      say("bad", "<b>Could not change the role.</b> " + esc(err && err.message ? err.message : ""));
+      load();
     });
   }
 
