@@ -1,0 +1,10 @@
+.pe-fixtures {margin:1.5rem 0 2rem;padding:clamp(16px,3vw,28px);border:1px solid var(--line);background:var(--pitch);color:var(--chalk);scroll-margin-top:6rem}
+.pe-fixtures h3 {font:400 clamp(24px,3vw,38px)/1.15 var(--f-display)}
+.pe-fixtures p {margin:.6rem 0;color:#dbe3dd}
+.pe-fixtures details {margin:1rem 0}
+.pe-fixtures summary,.pe-fixtures a {font-weight:700;cursor:pointer;color:var(--chalk)}
+.pe-times {overflow-x:auto}
+.pe-times table {width:100%;margin-top:.6rem;border-collapse:collapse;text-align:left;font-size:clamp(12px,1.5vw,16px);font-variant-numeric:tabular-nums}
+.pe-times th,.pe-times td {padding:9px 6px;border-bottom:1px solid var(--line)}
+.pe-times tbody th {white-space:nowrap}
+@media(max-width:550px){.pe-times th,.pe-times td {padding:7px 3px}.pe-times th{font-size:11px}.pe-times td{line-height:1.35}}

@@ -15,10 +15,11 @@
 <link rel="stylesheet" href="assets/brand.css?v=237">
 <link rel="stylesheet" href="assets/community.css?v=17">
 <link rel="stylesheet" href="assets/home-footer.css?v=3">
+<link rel="stylesheet" href="assets/pe-schedule.css">
 </head>
-<body>
+<body id="home-top">
 
-<div class="wrap">
+<div class="wrap" id="club-home">
 
   <nav class="nav">
     <div class="mark">
@@ -28,7 +29,8 @@
         <small class="mark-est">Est. 2022</small>
       </div>
     </div>
-    <a class="lnk" href="index.html" aria-current="page">Home</a>
+    <a class="lnk" href="#home-top" aria-current="page">Home</a>
+    <a class="lnk" href="pe-day.html">PE Day scores</a>
     <a class="lnk" id="gameNav" href="sort.html">Game</a>
     <a class="lnk" id="membershipNav" href="roster.html">Member</a>
     <a class="lnk" id="accountNav" href="admin.html">Account</a><div class="nav-member-tools" id="memberTools"><a class="lnk" href="gearhub.html">GearHub</a><a class="lnk" href="fris-off-school.html">Fris Off School</a></div>
@@ -58,6 +60,16 @@
         <h2 class="display">The sessions</h2>
         <div class="slashes"><i></i><i></i><i></i><i></i><i></i><i></i></div>
       </div>
+
+      <section class="pe-fixtures" id="pe-day-schedule" aria-labelledby="pe-schedule-title">
+        <h3 id="pe-schedule-title">PE Day tournament</h3>
+        <p><time datetime="2026-12-10">Thursday, 10 December 2026</time> · 3:30–6:00 PM</p>
+        <p>Seven squads play across three fields. Games last 20 minutes, with five minutes for field changes. Awards begin at 5:55 PM.</p>
+        <details open><summary>Round-by-round schedule</summary>
+          <div class="pe-times"><table aria-label="PE Day field assignments"><thead><tr><th scope="col">Time (PM)</th><th scope="col">Field 1</th><th scope="col">Field 2</th><th scope="col">Field 3</th><th scope="col">Resting</th></tr></thead><tbody id="pe-schedule-rounds"></tbody></table></div>
+        </details>
+        <a href="pe-day.html">Open tournament scoreboard →</a>
+      </section>
 
       <div class="sessions">
         <div class="sess">
@@ -133,12 +145,12 @@
     </div>
     <div class="footer-grid">
       <div class="footer-brand">
-        <a class="footer-brand-link" href="index.html" aria-label="Frisbeing UF home"><img src="assets/monogram.png" alt="" loading="lazy" width="30" height="46"><span>FRISBEING UF</span></a>
+        <a class="footer-brand-link" href="#home-top" aria-label="Frisbeing UF home"><img src="assets/monogram.png" alt="" loading="lazy" width="30" height="46"><span>FRISBEING UF</span></a>
         <p>Tsinglan School’s ultimate frisbee club. Built on teamwork, sportsmanship, and a shared love of the game.</p>
       </div>
       <nav aria-label="Footer pages">
         <h3>Explore</h3>
-        <div class="footer-links"><a href="index.html">Home</a><a href="sort.html">Game</a><a href="roster.html">Member</a><a href="admin.html">My Profile</a><a href="gearhub.html">GearHub</a><a href="fris-off-school.html">Fris Off School</a></div>
+        <div class="footer-links"><a href="#home-top">Home</a><a href="sort.html">Game</a><a href="roster.html">Member</a><a href="admin.html">My Profile</a><a href="gearhub.html">GearHub</a><a href="fris-off-school.html">Fris Off School</a></div>
       </nav>
       <nav aria-label="Club information">
         <h3>The club</h3>
@@ -156,12 +168,33 @@
   </div>
 </footer>
 
+<script src="assets/pe-tournament.js?v=7teams"></script>
+<script>
+  (function () {
+    const rounds = new Map();
+    const fixtures = PETournament.evaluate(PETournament.empty()).games;
+    for (const game of fixtures) {
+      if (!rounds.has(game.time)) rounds.set(game.time, []);
+      rounds.get(game.time).push(game);
+    }
+    const body = document.getElementById("pe-schedule-rounds");
+    for (const [time, games] of rounds) {
+      const row = body.insertRow();
+      const heading = document.createElement("th");
+      heading.scope = "row";
+      heading.textContent = time;
+      row.append(heading);
+      for (const game of games) row.insertCell().textContent = game.teams.join(" vs ");
+      row.insertCell().textContent = games[0].bye;
+    }
+  })();
+</script>
 <script src="assets/server-config.js"></script>
 <script src="assets/auth-config.js"></script>
-<script src="assets/auth.js?v=4"></script>
+<script src="assets/auth.js?v=5"></script>
 <script src="assets/teammate-rules.js?v=2"></script>
 <script src="assets/attendance-awards.js?v=5"></script>
-<script src="assets/preview-mode.js?v=58"></script>
+<script src="assets/preview-mode.js?v=61"></script>
 <script src="assets/navigation.js?v=30"></script>
 <script>
   (function () {

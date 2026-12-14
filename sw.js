@@ -3,13 +3,18 @@
    The sorter has to work on a field with no signal, so the whole app shell is
    cached on install and served cache-first. Bump CACHE to ship an update.
    ========================================================================== */
-const CACHE = "frisbeing-v329";
+const CACHE = "frisbeing-v338";
 
 const SHELL = [
   "./",
   "./index.html",
+  "./pe-day.html",
+  "./assets/pe-scoreboard.css",
+  "./assets/pe-scoreboard.js?v=7teams",
+  "./assets/pe-tournament.js?v=7teams",
   "./assets/attendance-awards.js?v=5",
   "./assets/home-footer.css?v=3",
+  "./assets/pe-schedule.css",
   "./assets/photos/next-game.jpg",
   "./sort.html",
   "./roster.html",
@@ -26,17 +31,20 @@ const SHELL = [
   "./assets/store.js?v=91",
   "./assets/server-config.js",
   "./assets/motion.js?v=105",
-  "./assets/sort.js?v=155",
+  "./assets/engine.js?v=86",
+  "./assets/team-sort.css?v=2",
+  "./assets/sort.js?v=158",
   "./assets/roster.js",
   "./assets/roster.js?v=97",
   "./admin.html",
   "./assets/auth-config.js",
-  "./assets/auth.js?v=4",
+  "./assets/auth.js?v=5",
   "./assets/member-honours.js?v=4",
   "./assets/teammate-rules.js?v=2",
-  "./assets/preview-mode.js?v=58",
   "./assets/admin.js",
   "./assets/admin.js?v=135",
+  "./assets/preview-mode.js?v=61",
+  "./assets/preview-mode.js?v=62",
   "./assets/navigation.js?v=30",
   "./assets/community.css?v=17",
   "./assets/photo-booth.js?v=3",
@@ -45,7 +53,7 @@ const SHELL = [
   "./assets/profile.js?v=4",
   "./assets/gearhub.js?v=18",
   "./assets/accounts.js",
-  "./assets/accounts.js?v=5",
+  "./assets/accounts.js?v=6",
   "./assets/pwa.js",
   "./assets/pwa.js?v=2",
   "./assets/photos/squad-selfie.jpg",

@@ -30,6 +30,15 @@ test('Harry alone appoints/removes admins; retirement revokes existing-session a
   t.after(async()=>{await stop();fs.rmSync(dir,{recursive:true,force:true});});
   await start();
   assert.equal((await api(0,'GET','/me')).role,'leader');
+  const notice = {category:'Club news', title:'Test tournament', when:'', where:'Field', message:'Bring a disc.', visible:true};
+  assert.equal((await api(null,'GET','/home-notice')).notice,null);
+  await api(null,'PUT','/home-notice',notice,401);
+  await api(2,'PUT','/home-notice',notice,403);
+  await api(0,'PUT','/home-notice',{...notice,title:'  '},400);
+  await api(0,'PUT','/home-notice',notice);
+  assert.deepEqual((await api(null,'GET','/home-notice')).notice,notice);
+  await api(1,'PUT','/home-notice',{...notice,visible:false});
+
   assert.equal((await api(1,'GET','/me')).role,'admin');
   for(const caller of [null,1,2])await api(caller,'PUT',role(2),{role:'admin'},caller===null?401:403);
   await api(1,'PUT','/accounts/'+users[2].id,{member:users[2].member,role:'admin'},400);
@@ -58,6 +67,9 @@ test('Harry alone appoints/removes admins; retirement revokes existing-session a
   await stop();await start();
   assert.equal((await api(1,'GET','/me')).role,'retired_admin','hardcoded former admin does not regain access after restart');
   assert.equal((await api(2,'GET','/me')).role,'player');
+  assert.deepEqual((await api(null,'GET','/home-notice')).notice,{visible:false});
+  assert.deepEqual((await api(0,'GET','/home-notice')).notice,{...notice,visible:false});
+  await api(1,'PUT','/home-notice',notice,403);
   const saved=JSON.parse(fs.readFileSync(file));assert.equal(saved.roleHistory.length,3);assert.ok(saved.roleHistory.every(a=>a.by===users[0].id));
   await api(0,'PUT',role(1),{role:'admin'});
   await api(1,'GET','/accounts');
@@ -115,14 +127,14 @@ test('local preview keeps account identity when roles change and gives retirees 
   assert.equal((await api('player','GET','/me')).role,'retired_admin');
   await api('leader','PUT','/accounts/player/role',{role:'player'});
   await api('leader','PUT','/accounts/admin/role',{role:'retired_admin'});
-  assert.match(previewMarkup, /Retired Admin \(Admin demo\)/, 'preview selector shows the current role after retirement');
+  assert.match(previewMarkup, /Veteran \(Admin demo\)/, 'preview selector shows the current role after retirement');
   const retired=await api('admin','GET','/me');
   assert.equal(retired.role,'retired_admin');assert.equal(retired.account.email,before.account.email);assert.equal(retired.account.member,before.account.member);
   assert.ok((await api('admin','GET','/state')).roster.every(m=>!('tier' in m)));
   await assert.rejects(api('admin','GET','/accounts'),/Admin preview/);
   await assert.rejects(api('admin','PUT','/roster',{roster:[]}),/Switch to Admin/);
   await api('leader','PUT','/accounts/admin/role',{role:'admin'});
-  assert.doesNotMatch(previewMarkup, /Retired Admin \(Admin demo\)/, 'reappointing the demo updates the label');
+  assert.doesNotMatch(previewMarkup, /Veteran \(Admin demo\)/, 'reappointing the demo updates the label');
   await api('admin','GET','/accounts');
   await api('leader','PUT','/accounts/admin/role',{role:'retired_admin'});
   assert.equal((await api('player','GET','/member-honours')).veterans[0].name,'Demo Jamie');

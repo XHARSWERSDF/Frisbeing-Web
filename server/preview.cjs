@@ -18,7 +18,7 @@ const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png',
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml',
-  '.webp': 'image/webp', '.woff2': 'font/woff2'
+  '.wav': 'audio/wav', '.webp': 'image/webp', '.woff2': 'font/woff2'
 };
 const preview = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost:8931');
@@ -52,6 +52,7 @@ const preview = http.createServer(async (req, res) => {
     res.writeHead(404); res.end('Not found'); return;
   }
   fs.readFile(file, (error, content) => {
+    if (!error && file.endsWith('.wav')) return require('./preview-audio.cjs')(req,res,content);
     res.writeHead(error ? 404 : 200, { 'Content-Type': mime[path.extname(file).toLowerCase()], 'Cache-Control': 'no-cache' });
     if (error) res.end('Not found');
     else if (demo && path.extname(file) === '.html') res.end(demo.html(content));

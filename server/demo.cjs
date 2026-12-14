@@ -16,7 +16,7 @@ module.exports = function createDemo(root) {
     ['newcomer', 'Demo Newcomer', 'demo.newcomer@tsinglan.org', 'Player · Unclassified']
   ];
   const accounts = entries.map(([id, name, email, label]) => ({ id, name, email, label }));
-  const users = accounts.map(a => ({ id: a.id, name: a.name, email: a.email,
+  const users = accounts.map((a, i) => ({ id: a.id, name: a.name, email: a.email, grade: ["G12", "G12", "G11", "G10", "G9", "Alumni"][i],
     member: roster.some(m => m.name === a.name) ? a.name : null,
     linkedByHand: true, createdAt: Date.now() }));
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -26,7 +26,7 @@ module.exports = function createDemo(root) {
   fs.writeFileSync(dataFile, JSON.stringify({ version: 1, roster, users, sessions: {}, gamesVersion: 1,
     rosterRevision: 'new-tier-2026-10-08', schedule: { weekdays: [], since: today, added: [today, tomorrow], removed: [] },
     games: {
-      [today]: { rsvps: { admin: 'in', cutter: 'in', intermediate: 'in', beginner: 'in' }, draw: null },
+      [today]: { rsvps: { admin: 'in', cutter: 'in', intermediate: 'in', beginner: 'in', newcomer: 'in' }, draw: null },
       [tomorrow]: { rsvps: { cutter: 'in' }, draw: null }
     }, push: {} }, null, 2));
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });

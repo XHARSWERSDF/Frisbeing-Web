@@ -391,11 +391,11 @@
     return null;
   };
 
-  FB.moveTeamMember = function (teams, id, target) {
+  FB.moveTeamMember = function (teams, id, target, individual) {
     if (!Number.isInteger(target) || !teams[target]) return { error: "Choose an existing team." };
     var player = teams.reduce(function (all, team) { return all.concat(team); }, []).find(function (p) { return p.id === id; });
     if (!player) return { error: "That player is no longer on a team. Refresh and try again." };
-    var moving = [], groupId = player.teammateGroupId;
+    var moving = [], groupId = individual ? null : player.teammateGroupId;
     var candidate = teams.map(function (team) { return team.filter(function (p) {
       if (p.id !== id && (!groupId || p.teammateGroupId !== groupId)) return true;
       moving.push(p);
@@ -410,14 +410,59 @@
     return !players.some(function(p) { return (p.separateFrom || []).some(function(id) { return ids.has(id); }); });
   };
 
+  // Grade labels are fixed to team letters, even when an admin moves players.
+  FB.gradeLevels = ["MS", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10", "G11", "G12", "Alumni"];
+
+  function smallestTeam(teams) {
+    return teams.reduce(function (best, team, i) {
+      return team.length < teams[best].length ? i : best;
+    }, 0);
+  }
+
+  FB.gradeDraft = function (players, edits) {
+    var ids = new Set(players.map(function (p) { return p.id; }));
+    if (edits === undefined) edits = [];
+    if (!Array.isArray(edits) || edits.length > players.length || edits.some(function (edit) {
+      return !edit || !ids.delete(edit.id) || FB.gradeLevels.indexOf(edit.grade) < 0;
+    })) return { error: "Check the grades and refresh the attendance list." };
+    var overrides = new Map(edits.map(function (edit) { return [edit.id, edit.grade]; }));
+    var groups = new Map(), unknown = [];
+    players.forEach(function (player) {
+      var grade = overrides.get(player.id) || player.grade;
+      if (FB.gradeLevels.indexOf(grade) < 0) grade = null;
+      var p = Object.assign({}, player, { grade: grade, teammateGroupId: null, separateFrom: [] });
+      if (!grade) { unknown.push(p); return; }
+      if (!groups.has(grade)) groups.set(grade, []);
+      groups.get(grade).push(p);
+    });
+    var labels = FB.gradeLevels.filter(function (grade) { return groups.has(grade); });
+    var teams = labels.map(function (grade) { return groups.get(grade); });
+    if (teams.length) unknown.forEach(function (p) { teams[smallestTeam(teams)].push(p); });
+    return { gradeLabels: labels, teams: teams, missing: unknown.length,
+      error: teams.length < 2 ? "Set at least two different grades to draw teams." :
+        teams.length > 12 ? "A session can have up to 12 teams." : null };
+  };
+
   // Retain existing assignments and automatically place new arrivals.
   // Late arrivals are highlighted until a fresh draw replaces this snapshot.
-  FB.refreshDrawAttendance = function (teams, players) {
+  FB.refreshDrawAttendance = function (teams, players, gradeLabels) {
     var current = new Map(players.map(function (p) { return [p.id, p]; })), assigned = new Set();
     var candidate = teams.map(function (team) { return team.filter(function (p) { return current.has(p.id); }).map(function (p) {
       assigned.add(p.id);
       return Object.assign({}, current.get(p.id), { position: FB.position(p), lateJoin: !!p.lateJoin });
     }); });
+    if (gradeLabels) {
+      players.forEach(function (p) {
+        if (assigned.has(p.id)) return;
+        var index = gradeLabels.indexOf(p.grade);
+        if (index < 0 && p.grade && gradeLabels.length < 12) {
+          index = gradeLabels.push(p.grade) - 1;
+          candidate.push([]);
+        }
+        candidate[index < 0 ? smallestTeam(candidate) : index].push(Object.assign({}, p, { lateJoin: true }));
+      });
+      return { teams: candidate, reason: null };
+    }
     FB.attendanceUnits(players.filter(function (p) { return !assigned.has(p.id); })).forEach(function (unit) {
       unit = unit.map(function (p) { return Object.assign({}, p, { lateJoin: true }); });
       var existing = unit[0].teammateGroupId && candidate.findIndex(function (team) {

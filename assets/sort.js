@@ -132,7 +132,18 @@
       });
       timePreviews.appendChild(signupsPreview);
     }
-    document.body.appendChild(timePreviews);
+    // Keep the local simulation controls clear of the team lists on phones.
+    var tools = document.createElement("details");
+    tools.className = "sort-preview-tools";
+    tools.innerHTML = "<summary>Preview tools</summary>";
+    tools.appendChild(timePreviews);
+    document.querySelectorAll("body > :is(.dev-superman-controls, .dev-passion-star-global, .dev-invitation-controls, .dev-suspension-preview)").forEach(function (control) {
+      tools.appendChild(control);
+    });
+    tools.addEventListener("click", function (e) {
+      if (e.target.closest("button")) tools.open = false;
+    });
+    document.body.appendChild(tools);
   }
 
   /* ------------------------------------------------------------ basics -- */
@@ -287,7 +298,7 @@
     var panels = friendPanels[v.date] || {};
     return '<section class="friend-signup"><details class="friend-panel" data-friend-panel="accounts" data-date="' + esc(v.date) + '"' + (panels.accounts ? ' open' : '') + '><summary aria-label="Sign up for friend"><span>Sign up for friend</span></summary><div class="friend-panel-body"><button class="btn" type="button" data-act="friend-open"><span>Choose friends</span></button>' +
       '<ul class="account-friend-signups">' + (v.accountFriendSignups || []).map(function(g) { return '<li>' + esc(g.name) + ' <button class="tn-link" type="button" data-act="friend-remove" data-id="' + esc(g.id) + '">Remove</button></li>'; }).join('') + '</ul>' +
-      '<div class="friend-temporary"><div class="friend-temporary-heading"><h3>无账号接龙</h3><span class="friend-limit">' + count + ' / 2 added</span></div><form class="friend-form"><fieldset class="friend-grades"><legend>Grade</legend><label><input type="radio" name="friendGrade" value="MS" required><span>MS</span></label><label><input type="radio" name="friendGrade" value="G9" required><span>G9</span></label><label><input type="radio" name="friendGrade" value="G10" required><span>G10</span></label><label><input type="radio" name="friendGrade" value="G11" required><span>G11</span></label><label><input type="radio" name="friendGrade" value="G12" required><span>G12</span></label></fieldset><label>Full name<input name="friendName" maxlength="80" required autocomplete="off"></label>' +
+      '<div class="friend-temporary"><div class="friend-temporary-heading"><h3>无账号接龙</h3><span class="friend-limit">' + count + ' / 2 added</span></div><form class="friend-form"><fieldset class="friend-grades"><legend>Grade</legend><label><input type="radio" name="friendGrade" value="MS" required><span>MS</span></label><label><input type="radio" name="friendGrade" value="G9" required><span>G9</span></label><label><input type="radio" name="friendGrade" value="G10" required><span>G10</span></label><label><input type="radio" name="friendGrade" value="G11" required><span>G11</span></label><label><input type="radio" name="friendGrade" value="G12" required><span>G12</span></label><label><input type="radio" name="friendGrade" value="Alumni" required><span>Alumni</span></label></fieldset><label>Full name<input name="friendName" maxlength="80" required autocomplete="off"></label>' +
       '<button class="btn solid" type="submit"><span>Add player</span></button></form>' +
       '<ul>' + (v.friendSignups || []).map(function(g) { return '<li>' + esc(g.name) + ' <button class="tn-link" type="button" data-act="friend-remove" data-id="' + esc(g.id) + '">Remove</button></li>'; }).join('') +
       '</ul></div></div></details><p class="friend-feedback" role="status"></p></section>';
@@ -464,7 +475,6 @@
     if (!t) return paint('<p class="tn-small">Checking tonight&hellip;</p>');
     if (t.gameSuspended) return paint('<h2 class="tn-big tn-answer">Game unavailable</h2>');
     if (!t.isGame) return paint(noGameHtml());
-    if ((simulateBeforeStart || simulateAfterStart) && state.sessionStartedShown) return paint(startedHtml());
     if (state.sessionStartedShown) {
       if (t.drawn && t.mine) return paint(revealedAlready(t) ? revealHtml(t.mine) : seeYourTeamHtml());
       return paint(startedHtml());
@@ -887,14 +897,21 @@
 
   /* -------------------------------------------------------- selected day -- */
 
+  var dayRequest = 0;
   function loadDay() {
     if (!state.selected) return Promise.resolve();
-    var date = state.selected;
+    var date = state.selected, request = ++dayRequest;
+    if (state.day && state.day.date !== date) {
+      state.day = null;
+      dayEl.innerHTML = '<p class="day-msg">Loading session…</p>';
+    }
     return api("GET", "/game?date=" + date).then(function (v) {
-      if (v.date !== state.selected) return;
+      if (request !== dayRequest || v.date !== state.selected || (state.day && state.day.games > v.games)) return;
       state.day = v;
       renderDay();
-    }, function (err) { dayEl.innerHTML = '<p class="day-msg">' + esc(err.message) + '</p>'; });
+    }, function (err) {
+      if (request === dayRequest && date === state.selected) dayEl.innerHTML = '<p class="day-msg">' + esc(err.message) + '</p>';
+    });
   }
 
   function refreshLeader() {
@@ -929,7 +946,20 @@
     return '<div><p class="who-hd"><span>' + title + '</span><b>' + list.length + '</b></p>' + body + '</div>';
   }
 
-  function teamsHtml(teams) {
+  function teamLabel(i, labels) {
+    return "Team " + LETTERS[i] + (labels && labels[i] ? " · " + labels[i] : "");
+  }
+
+  function moveMenu(player, source, teams, labels) {
+    if (!isAdmin()) return "";
+    return '<select class="move-player" data-assignment="move" data-id="' + esc(player.id) +
+      '" aria-label="Move ' + esc(player.name) + ' from ' + esc(teamLabel(source, labels)) + '">' +
+      '<option value="">Move</option>' + teams.map(function (_, target) {
+        return target === source ? "" : '<option value="' + target + '">' + esc(teamLabel(target, labels)) + '</option>';
+      }).join("") + '</select>';
+  }
+
+  function teamsHtml(teams, labels) {
     return (Array.isArray(teams) ? teams : []).map(function (team, i) {
       team = Array.isArray(team) ? team.filter(function (player) { return player && typeof player === "object"; }) : [];
       var ordered = team.slice().sort(function (a, b) {
@@ -953,17 +983,50 @@
         return '<li class="assignment-row' + (grouped ? ' teammate-unit' : '') + '"' + (isAdmin()
           ? ' data-drag-player-id="' + esc(unit[0].id) + '" data-source-team="' + i + '"'
           : '') + '>' + unit.map(function (p) {
-            return '<div class="assignment-name' + (p.lateJoin ? ' late-join' : '') + '">' + tierHtml(p.tier) + nameHtml(p) + (p.lateJoin ? '<small class="late-join-label">New</small>' : '') + '</div>';
+            var grade = labels && isAdmin() ? '<small class="player-grade">' + esc(p.grade || "No grade") + '</small>' : '';
+            return '<div class="assignment-name' + (p.lateJoin ? ' late-join' : '') + '">' + tierHtml(p.tier) +
+              '<div class="assignment-person">' + nameHtml(p) + grade + (p.lateJoin ? '<small class="late-join-label">New</small>' : '') +
+              '</div>' + moveMenu(p, i, teams, labels) + '</div>';
           }).join("") + '</li>';
       }).join("");
       var score = isAdmin() ? FB.frisIndex(team) : 0;
       return '<div class="team"' + (isAdmin() ? ' data-team-index="' + i + '"' : '') + ' style="animation-delay:' + (reduce ? 0 : i * 70) + 'ms">' +
-        '<div class="team-hd"><span class="nm">Team ' + LETTERS[i] + '</span><span class="team-index" aria-label="Fris Index ' + score + '">Index ' + score + '</span></div>' +
-        '<ol>' + rows + '</ol></div>';
+        '<div class="team-hd"><span class="nm">' + esc(teamLabel(i, labels)) + '</span><span class="ct">' + team.length + (team.length === 1 ? ' player' : ' players') + '</span><span class="team-index" aria-label="Fris Index ' + score + '">Index ' + score + '</span></div>' +
+        '<ol>' + rows + '</ol>' + (team.length ? '' : '<p class="who-empty">Drop a player here</p>') + '</div>';
     }).join("");
   }
 
-  /* The step buttons offer 2 to 8, so the suggestion never goes past them. */
+  var sortModes = Object.create(null), gradeChoices = Object.create(null);
+  function byGrade(v) { return sortModes[v.date] ? sortModes[v.date] === "grade" : !!v.gradeLabels; }
+  function gradeEdits(v) {
+    var edits = gradeChoices[v.date] || {};
+    return v.joined.filter(function (p) { return edits[p.id] && edits[p.id] !== p.grade; })
+      .map(function (p) { return { id: p.id, grade: edits[p.id] }; });
+  }
+  function gradeSummary(draft) {
+    var counts = draft.gradeLabels.map(function (grade, i) {
+      return '<span>' + esc(grade) + ' <b>' + draft.teams[i].length + '</b></span>';
+    }).join("");
+    return (counts ? '<div class="grade-counts"><small>Next draw</small>' + counts + '</div>' : '') +
+      (draft.error ? '<p>' + esc(draft.error) + '</p>' : '<p>One team per grade. Teammate and separation rules apply only to Balanced.</p>') +
+      (draft.missing ? '<p>' + draft.missing + ' without a grade. They’ll join the smallest teams.</p>' : '');
+  }
+  function gradeEditor(v, draft) {
+    var edits = gradeChoices[v.date] || {};
+    return '<div class="grade-summary" aria-live="polite">' + gradeSummary(draft) + '</div>' +
+      '<details class="grade-editor"' + (draft.error && v.joined.length ? ' open' : '') + '><summary>Review grades · ' + v.joined.length + ' joined</summary>' +
+      '<p>Changes apply to this session when you spin the disc.</p><div>' +
+      v.joined.map(function (p) {
+        var selected = edits[p.id] || p.grade;
+        return '<label><span>' + esc(p.name) + '</span><select data-grade-id="' + esc(p.id) + '">' +
+          (!p.grade ? '<option value="">No grade</option>' : '') +
+          FB.gradeLevels.map(function (level) {
+            return '<option' + (selected === level ? ' selected' : '') + '>' + level + '</option>';
+          }).join("") + '</select></label>';
+      }).join("") + '</div></details>';
+  }
+
+  // The balanced draw retains its two- and four-team options.
   function suggestedTeams(joined) { return joined >= 20 ? 4 : 2; }
 
   function teamCount(joined) {
@@ -986,7 +1049,7 @@
     return '<div class="separate-teams"><h4>不同队</h4><div class="separate-controls"><select aria-label="First player" data-separate-first>' + options + '</select><select aria-label="Keep separate from" data-separate-second>' + options + '</select><button type="button" data-act="separate-add">Add</button></div><ul>' + pairs.map(function(pair, i) { return '<li>' + pair.map(function(id) { var p = people.find(function(p) { return p.id === id; }); return esc(p ? p.name : 'Not attending'); }).join(' / ') + ' <button type="button" data-act="separate-remove" data-pair="' + i + '">Remove</button></li>'; }).join('') + '</ul><p class="separate-error" role="status"></p></div>';
   }
   var preferredTeamChoices = Object.create(null);
-  function preferredTeamsEnabled(v) { return Object.prototype.hasOwnProperty.call(preferredTeamChoices, v.date) ? preferredTeamChoices[v.date] : v.preferredTeamsEnabled !== false; }
+  function preferredTeamsEnabled(v) { return Object.prototype.hasOwnProperty.call(preferredTeamChoices, v.date) ? preferredTeamChoices[v.date] : !!v.gradeLabels || v.preferredTeamsEnabled !== false; }
   function drawZoneHtml(v) {
     var joined = (v.joined || []).length;
     var h = '<div class="draw-zone">';
@@ -994,26 +1057,36 @@
 
     if (!isAdmin()) {
       if (v.drawn && v.teams) {
-        return h + '<p class="eyebrow">Tonight’s teams</p><div class="teams-grid">' + teamsHtml(v.teams) + '</div></div>';
+        return h + '<p class="eyebrow">Tonight’s teams</p><div class="teams-grid">' + teamsHtml(v.teams, v.gradeLabels) + '</div></div>';
       }
       return h + '<p class="day-msg">An admin spins the disc to draw tonight’s teams. ' +
         'Everyone who joined gets a notification when they do.</p></div>';
     }
 
-    var n = teamCount(joined);
+    var draft = byGrade(v) ? FB.gradeDraft(v.joined, gradeEdits(v)) : null;
+    var n = draft ? draft.teams.length : teamCount(joined);
+    var disabled = draft ? draft.error : joined < n;
     h += '<div class="sort-label">' + (hasTeams ? "Reshuffle" : "Sort teams") + '</div>' +
+      '<div class="sort-modes" role="group" aria-label="Sort teams by">' +
+      '<button type="button" data-act="mode" data-mode="fair" aria-pressed="' + !draft + '">Balanced</button>' +
+      '<button type="button" data-act="mode" data-mode="grade" aria-pressed="' + !!draft + '">By grade</button></div>' +
       '<button class="fdisc' + (state.landed ? " landed" : "") + '" data-act="draw" type="button" aria-label="' +
-      (hasTeams ? "Create a new draft of " : "Draw ") + n + ' teams"' + (joined < n ? " disabled" : "") + '>' + DISC + '</button>' +
-      '<div class="progress" id="drawProg" aria-hidden="true">' + BARS + '</div>' +
-      '<p class="draw-preview">' + esc(previewText(joined, n)) + '</p>' +
-      '<div class="steps" role="group" aria-label="Choose 2 or 4 teams">';
-    [2, 4].forEach(function (k) {
-      h += '<button type="button" data-act="n" data-n="' + k + '" aria-pressed="' + (k === n) + '"' + (joined < k ? ' disabled' : '') + '><span>' + k + '</span></button>';
-    });
-    h += '</div>';
-    h += '<button type="button" class="preferred-team-toggle" data-act="preferred-team-toggle" role="switch" aria-checked="' + preferredTeamsEnabled(v) + '"><span>Preferred Teammate</span><span class="preferred-team-track" aria-hidden="true"></span></button>';
-    h += separationHtml(v);
-    h += '<p class="tn-error" id="drawError"></p>';
+      (draft ? "Draw teams by grade" : (hasTeams ? "Create a new draft of " : "Draw ") + n + " teams") +
+      '"' + (disabled ? " disabled" : "") + '>' + DISC + '</button>' +
+      '<div class="progress" id="drawProg" aria-hidden="true">' + BARS + '</div>';
+    if (draft) {
+      h += gradeEditor(v, draft);
+    } else {
+      h += '<p class="draw-preview">' + esc(previewText(joined, n)) + '</p>' +
+        '<div class="steps" role="group" aria-label="Choose 2 or 4 teams">';
+      [2, 4].forEach(function (k) {
+        h += '<button type="button" data-act="n" data-n="' + k + '" aria-pressed="' + (k === n) + '"' + (joined < k ? ' disabled' : '') + '><span>' + k + '</span></button>';
+      });
+      h += '</div>';
+      h += '<button type="button" class="preferred-team-toggle" data-act="preferred-team-toggle" role="switch" aria-checked="' + preferredTeamsEnabled(v) + '"><span>Preferred Teammate</span><span class="preferred-team-track" aria-hidden="true"></span></button>';
+      h += separationHtml(v);
+    }
+    h += '<p class="tn-error" id="drawError" role="alert"></p>';
 
     if (hasTeams && v.teams) {
       if (v.hasDraft) {
@@ -1024,7 +1097,9 @@
             : state.notified === 0 ? "No player devices were notified"
             : state.notified + " device" + (state.notified === 1 ? "" : "s") + " notified") + '</p>';
       }
-      h += '<div class="teams-grid">' + teamsHtml(v.teams) + '</div><div class="row draw-actions">';
+      h += '<p class="move-hint">Drag a row between teams or use Move for one player.' +
+        (v.drawn ? ' Moving a player returns the teams to draft.' : '') + '</p>';
+      h += '<div class="teams-grid">' + teamsHtml(v.teams, v.gradeLabels) + '</div><div class="row draw-actions">';
       if (v.hasDraft) {
         h += '<button class="btn solid" data-act="publish" type="button"' + '' + '><span>Publish teams</span></button>';
       } else {
@@ -1036,7 +1111,7 @@
   }
 
   function renderDay() {
-    if (state.spinning) return;
+    if (state.spinning && state.busy) return;
     if (memberDrag) { pendingDayRender = true; return; }
     pendingDayRender = false;
     var v = state.day;
@@ -1056,7 +1131,7 @@
       h += '<div class="day-cols">' + whoHtml("Joined", v.joined || [], false) + whoHtml("Passing", v.passed || [], true) + '</div>';
       if (isToday) h += drawZoneHtml(v);
       else if (past && isAdmin() && v.teams) {
-        h += '<div class="draw-zone"><div class="teams-grid">' + teamsHtml(v.teams) + '</div><p class="tn-error" id="drawError"></p></div>';
+        h += '<div class="draw-zone"><div class="teams-grid">' + teamsHtml(v.teams, v.gradeLabels) + '</div><p class="tn-error" id="drawError"></p></div>';
       }
       if (!past) h += '<div class="row day-actions"><button class="btn danger" data-act="remove" type="button"><span>Call off this session</span></button></div>';
     }
@@ -1084,8 +1159,24 @@
     });
   }
 
+  // The calendar can change while a draw spins or a save is in flight.
+  // An older response must never replace another date's session controls.
+  function finishTeamChange(view, landed) {
+    state.busy = false;
+    if (state.selected === view.date && (!state.day || state.day.games <= view.games)) {
+      state.day = view;
+      state.games = view.games;
+      state.notified = view.notifying == null ? null : view.notifying;
+      state.landed = !!landed;
+    }
+    renderDay();
+    loadMonth(state.month);
+    loadTonight();
+  }
+
   function throwDisc(disc) {
-    var v = state.day, joined = (v.joined || []).length, n = teamCount(joined);
+    var v = state.day, grades = byGrade(v), edits = gradeEdits(v);
+    var n = grades ? FB.gradeDraft(v.joined, edits).teams.length : teamCount(v.joined.length);
     if ((v.drawn || v.hasDraft) && !window.confirm("Create a new unpublished draft of " + n + " teams? Players will only see the teams after you publish.")) return;
     state.busy = true;
     state.spinning = true;
@@ -1098,17 +1189,17 @@
       var left = reduce ? 0 : SPIN_MS - (Date.now() - started);
       return new Promise(function (r) { window.setTimeout(r, Math.max(0, left)); });
     }
-    api("POST", "/game/" + v.date + "/draw", { n: n, preferredTeamsEnabled: preferredTeamsEnabled(v), separatePairs: separatePairs(v).filter(function(pair) { return pair.every(function(id) { return (v.joined || []).some(function(p) { return p.id === id; }); }); }) }).then(function (res) {
+    var request = grades ? { mode: "grade", gradeEdits: edits } : {
+      n: n, preferredTeamsEnabled: preferredTeamsEnabled(v),
+      separatePairs: separatePairs(v).filter(function (pair) {
+        return pair.every(function (id) { return v.joined.some(function (p) { return p.id === id; }); });
+      })
+    };
+    api("POST", "/game/" + v.date + "/draw", request).then(function (res) {
+      if (grades) delete gradeChoices[v.date];
       settle().then(function () {
-        state.busy = false;
         state.spinning = false;
-        state.day = res;
-        state.games = res.games;
-        state.notified = null;
-        state.landed = true;             /* the disc lands with its pulse */
-        renderDay();
-        loadMonth(state.month);
-        loadTonight();
+        finishTeamChange(res, true);
       });
     }, function (err) {
       settle().then(function () {
@@ -1116,7 +1207,7 @@
         state.spinning = false;
         renderDay();
         var e = el("drawError");
-        if (e) e.textContent = err.message;
+        if (e && v.date === state.selected) e.textContent = err.message;
       });
     });
   }
@@ -1125,13 +1216,7 @@
     if (!isAdmin() || state.busy || state.spinning || !state.day || !state.day.hasDraft) return;
     state.busy = true;
     api("POST", "/game/" + state.day.date + "/publish", {}).then(function (v) {
-      state.busy = false;
-      state.day = v;
-      state.games = v.games;
-      state.notified = v.notifying;
-      renderDay();
-      loadMonth(state.month);
-      loadTonight();
+      finishTeamChange(v);
     }, function (err) {
       state.busy = false;
       loadDay().then(function () {
@@ -1146,13 +1231,7 @@
     if (!window.confirm(isDraft ? "Discard this unpublished draft? Players have not been notified." : "Take tonight’s teams back? Join / I’ll pass opens again for everyone.")) return;
     state.busy = true;
     api("DELETE", "/game/" + state.day.date + "/draw").then(function (v) {
-      state.busy = false;
-      state.day = v;
-      state.games = v.games;
-      state.notified = null;
-      renderDay();
-      loadMonth(state.month);
-      loadTonight();
+      finishTeamChange(v);
     }, function (err) {
       state.busy = false;
       window.alert(err.message);
@@ -1173,10 +1252,34 @@
     }
     else if (act === "separate-remove") { separateChoices[state.day.date] = separatePairs(state.day).filter(function(_, i) { return i !== +b.getAttribute('data-pair'); }); renderDay(); }
     else if (act === "preferred-team-toggle") { preferredTeamChoices[state.day.date] = !preferredTeamsEnabled(state.day); renderDay(); }
+    else if (act === "mode") {
+      sortModes[state.day.date] = b.getAttribute("data-mode");
+      renderDay();
+      dayEl.querySelector('.sort-modes [aria-pressed="true"]').focus({ preventScroll: true });
+    }
     else if (act === "draw") throwDisc(b);
     else if (act === "publish") publishTeams();
     else if (act === "undraw") takeBack();
     else if (act === "n") { state.teamsWanted = +b.getAttribute("data-n"); renderDay(); }
+  });
+
+  dayEl.addEventListener("change", function (e) {
+    var input = e.target, v = state.day;
+    if (!input.matches("[data-grade-id], [data-assignment]") || !isAdmin() || !v) return;
+    if (state.busy || state.spinning) {
+      input.value = input.dataset.gradeId ? (gradeChoices[v.date] || {})[input.dataset.gradeId] ||
+        v.joined.find(function (p) { return p.id === input.dataset.gradeId; }).grade || "" : "";
+      return;
+    }
+    if (input.matches("[data-grade-id]")) {
+      if (!gradeChoices[v.date]) gradeChoices[v.date] = Object.create(null);
+      gradeChoices[v.date][input.dataset.gradeId] = input.value;
+      var draft = FB.gradeDraft(v.joined, gradeEdits(v));
+      dayEl.querySelector(".grade-summary").innerHTML = gradeSummary(draft);
+      dayEl.querySelector('[data-act="draw"]').disabled = !!draft.error;
+    } else if (input.matches('[data-assignment="move"]') && input.value !== "") {
+      updateAssignment({ id: input.dataset.id, team: Number(input.value), individual: true });
+    }
   });
 
   function updateAssignment(body) {
@@ -1185,10 +1288,7 @@
     state.busy = true;
     dayEl.querySelectorAll('[data-assignment]').forEach(function (button) { button.disabled = true; });
     api("PUT", "/game/" + date + "/assignment", body).then(function (v) {
-      state.busy = false;
-      if (state.selected === date) { state.day = v; renderDay(); }
-      state.games = v.games;
-      loadTonight();
+      finishTeamChange(v);
     }, function (err) {
       state.busy = false;
       loadDay().then(function () {
@@ -1238,6 +1338,7 @@
     if (e.target.closest(".assignment-row")) e.preventDefault();
   });
   dayEl.addEventListener("pointerdown", function (e) {
+    if (e.target.closest("select, button")) return;
     var row = e.target.closest('.assignment-row[data-drag-player-id]');
     if (!row || e.button !== 0 || !e.isPrimary || !isAdmin() || state.busy || state.spinning) return;
     e.preventDefault();
@@ -1253,7 +1354,7 @@
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
       drag.ghost = document.createElement("div");
       drag.ghost.className = "assignment-drag-preview";
-      drag.ghost.textContent = Array.from(drag.row.querySelectorAll(".assignment-name > span:last-child"))
+      drag.ghost.textContent = Array.from(drag.row.querySelectorAll(".assignment-person [data-member-name]"))
         .map(function (name) { return name.textContent; }).join(" + ");
       drag.ghost.setAttribute("aria-hidden", "true");
       document.body.appendChild(drag.ghost);
@@ -1274,7 +1375,7 @@
     if (!memberDrag || e.pointerId !== memberDrag.pointer) return;
     var target = teamAtPoint(e.clientX, e.clientY);
     var drag = finishMemberDrag();
-    if (target !== null && target !== drag.source) updateAssignment({ id: drag.id, team: target });
+    if (drag.ghost && target !== null && target !== drag.source) updateAssignment({ id: drag.id, team: target });
     else if (pendingDayRender) renderDay();
   });
   window.addEventListener("pointercancel", cancelMemberDrag);

@@ -22,7 +22,7 @@
     return account && ["player", "admin", "retired_admin"].indexOf(account.role) >= 0 ? account.role : selected;
   }
   function previewOptions() {
-    var roleNames = { player: "Member", admin: "Admin", retired_admin: "Retired Admin" };
+    var roleNames = { player: "Member", admin: "Admin", retired_admin: "Veteran" };
     return Object.keys(labels).map(function (r) {
       var account = getData().accounts.find(function (a) { return a.id === r; });
       var currentRole = account && roleNames[account.role];
@@ -42,6 +42,7 @@
   }
   function signedIn() { return enabled() && identity() !== "guest"; }
   function signupGrade(value) {
+    if (/^(?:alumni|alumnus|alumna|graduated(?: folks)?|校友|毕业生)$/i.test(String(value || "").trim())) return "Alumni";
     if (/^ms$/i.test(String(value || "").trim())) return "MS";
     var grade=String(value || "").trim().replace(/^(?:grade|g)\s*/i, "").replace(/\s+/g, "");
     return /^(?:[1-9]|1[0-2])$/.test(grade) ? "G"+grade : null;
@@ -74,7 +75,7 @@
     if (!data) try { data = JSON.parse(localStorage.getItem(DATA)); } catch (e) { /* first preview */ }
     if (!data) {
       var roster = ["Alex", "Jamie", "Taylor", "Morgan", "Riley", "Casey"].map(function (name, i) {
-        return { name: "Demo " + name, tier: ["A", "I", "B"][i % 3], gender: i % 2 ? "f" : "m", position: i % 3 ? "c" : "h" };
+        return { name: "Demo " + name, grade: "G" + (9 + i % 4), tier: ["A", "I", "B"][i % 3], gender: i % 2 ? "f" : "m", position: i % 3 ? "c" : "h" };
       });
       data = { version: 1, added: [dateAt(0), dateAt(1)], removed: [], games: {}, roster: roster,
         accounts: Object.keys(emailNames).map(function (r) { return { id: r, name: "Preview " + labels[r], email: "preview-" + emailNames[r] + "@tsinglan.org", role: r, member: demoMembers[r] }; }) };
@@ -147,7 +148,11 @@
       var group = getData().teammateGroups.find(function (entry) {
         return entry.members.some(function (member) { return previewNorm(member.name) === previewNorm(player.member || player.name); });
       });
-      return Object.assign({}, player, { teammateGroupId: preferredTeamsEnabled && group ? group.id : null, separateFrom: (g.draw && g.draw.separatePairs || []).filter(function(pair) { return pair.indexOf(player.id) >= 0; }).map(function(pair) { return pair.find(function(id) { return id !== player.id; }); }) });
+      var account = getData().accounts.find(function (a) { return player.id === "preview-" + a.id; });
+      var grade = (g.sessionGrades || {})[player.id] || signupGrade(player.grade || (account && account.grade));
+      var demoId = /^demo-(?:signup-(?:roster-)?)?(\d+)$/.exec(player.id);
+      if (!grade && demoId) grade = "G" + (9 + Number(demoId[1]) % 4);
+      return Object.assign({}, player, { grade: grade, teammateGroupId: preferredTeamsEnabled && group ? group.id : null, separateFrom: (g.draw && g.draw.separatePairs || []).filter(function(pair) { return pair.indexOf(player.id) >= 0; }).map(function(pair) { return pair.find(function(id) { return id !== player.id; }); }) });
     });
   }
   function view(date) {
@@ -174,9 +179,11 @@
       v.preferredTeamsEnabled = !g.draw || g.draw.preferredTeamsEnabled !== false;
       v.joined = drawingPlayers(g); v.passed = g.passed;
       if (g.draw) {
-        var currentGroups = new Map(drawingPlayers(g).map(function (player) { return [player.id, player.teammateGroupId || null]; }));
+        v.gradeLabels = g.draw.gradeLabels || null;
+        var attendees = new Map(v.joined.map(function (player) { return [player.id, player]; }));
         v.teams = g.draw.teams.map(function (team) { return team.map(function (player) {
-          return Object.assign({}, player, { teammateGroupId: currentGroups.get(player.id) || null });
+          var attendee = attendees.get(player.id) || {};
+          return Object.assign({}, player, { grade: attendee.grade || player.grade || null, teammateGroupId: attendee.teammateGroupId || null });
         }); });
       }
     }
@@ -252,6 +259,11 @@
       var d = getData(), url = new URL(path, "https://preview.invalid"), route = url.pathname, result;
       if (method !== "GET" && role() === "guest") throw new Error("Sign in to use this action.");
       if (method !== "GET" && (role() !== "admin" && role() !== "leader") && !/^\/game\/\d{4}-\d{2}-\d{2}\/friends$/.test(route) && !/\/rsvp$/.test(route) && route !== "/me/gear-bag" && route !== "/me/preferences" && route !== "/feedback" && route !== "/me/passion-ultra/seen" && route !== "/me/passion-star/seen" && route !== "/me/passion-superman/seen" && route.indexOf("/me/teammate-invitations") !== 0 && route.indexOf("/me/teammate-group") !== 0) throw new Error("Switch to Admin or Admin Manager preview to use this control.");
+      if (route === "/home-notice") {
+        if (method === "PUT") { d.homeNotice = Object.assign({}, body); persist(); }
+        var notice = d.homeNotice;
+        return {notice: notice && !notice.visible && role() !== "admin" && role() !== "leader" ? {visible:false} : notice || null};
+      }
       if (route === "/member-honours" && method === "GET") return { veterans:d.accounts.filter(function(a) { return a.role === "retired_admin" && a.member && d.roster.some(function(m) { return previewNorm(m.name) === previewNorm(a.member); }); }).map(function(a) { return {name:a.member}; }) };
       if (route === "/feedback" && method === "POST") {
         var message = typeof (body && body.message) === "string" ? body.message.trim() : "";
@@ -277,7 +289,7 @@
           if (date < dateAt(0)) return;
           var g = game(date);
           g.joined = g.joined.filter(function(p) { return previewNorm(p.member || p.name) !== previewNorm(member.name); });
-          if (g.draw) g.draw.teams = FB.refreshDrawAttendance(g.draw.teams, drawingPlayers(g)).teams;
+          if (g.draw) g.draw.teams = FB.refreshDrawAttendance(g.draw.teams, drawingPlayers(g), g.draw.gradeLabels).teams;
         });
         d.version++; persist(); return { name: member.name, gameSuspended: body.suspended };
       }
@@ -521,7 +533,7 @@
         if (route.endsWith("/role") && method === "PUT") {
           if (role() !== "leader") throw new Error("Only Harry Xu, the Admin Manager, can appoint or remove admins.");
           if (a.id === "leader" || a.role === "leader") throw new Error("The Admin Manager role cannot be changed.");
-          if (!body || ["player", "admin", "retired_admin"].indexOf(body.role) < 0) throw new Error("Choose Member, Admin or Retired Admin.");
+          if (!body || ["player", "admin", "retired_admin"].indexOf(body.role) < 0) throw new Error("Choose Member, Admin or Veteran.");
           d.roleHistory = d.roleHistory || [];
           d.roleHistory.push({userId:a.id, from:a.role, to:body.role, by:identity(), at:Date.now()});
           a.role = body.role; result = {account:Object.assign({}, a)};
@@ -571,7 +583,7 @@
           } else {
             var name = typeof (body.fullName || body.name) === "string" ? (body.fullName || body.name).trim().replace(/\s+/g, " ") : "";
             var grade = signupGrade(body.grade);
-            if (!grade) throw new Error("Choose a grade: MS, G9, G10, G11 or G12.");
+            if (!grade) throw new Error("Choose a grade: MS, G9, G10, G11, G12 or Alumni.");
             if (!name || name.length > 80) throw new Error("Enter a full name of 1–80 characters.");
             var named = d.accounts.filter(function(a) { return [a.fullName,a.member || a.name].filter(Boolean).some(function(n) { return previewNorm(n) === previewNorm(name); }); });
             var matches = named.filter(function(a) { return signupGrade(a.grade) === grade; });
@@ -591,23 +603,28 @@
               g.joined.push({ id: "guest-" + Date.now() + "-" + Math.random().toString(36).slice(2), name: name, grade: grade, tier: "B", position: "c", gender: "", temporaryPlayer: true, ownerEmail: me.email });
             }
           }
-          if (g.draw) { g.draw.teams = FB.refreshDrawAttendance(g.draw.teams, drawingPlayers(g)).teams; g.draw.needsRedraw = false; g.draw.redrawReason = null; }
+          if (g.draw) { g.draw.teams = FB.refreshDrawAttendance(g.draw.teams, drawingPlayers(g), g.draw.gradeLabels).teams; g.draw.needsRedraw = false; g.draw.redrawReason = null; }
         } else if (action === "rsvp") {
           if (isSuspended(user())) throw new Error("Game sign-ups are unavailable for your account.");
           if (date === dateAt(0) && !beforeSessionCutoff()) throw new Error("Sign-ups for tonight closed at 19:55.");
           var currentUser = user(), rosterEntry = d.roster.find(function (p) { return previewNorm(p.name) === previewNorm(currentUser.member); });
           var previousEntry = g.joined.concat(g.passed).find(function (p) { return previewNorm(p.member || p.name) === previewNorm(currentUser.member); });
           if (previousEntry) id = previousEntry.id;
-          var person = Object.assign({ id: id, tier: rosterEntry ? rosterEntry.tier : "U", gender: rosterEntry ? rosterEntry.gender : "", position: FB.position(rosterEntry) }, currentUser);
+          var person = Object.assign({ id: id, grade: rosterEntry && rosterEntry.grade, tier: rosterEntry ? rosterEntry.tier : "U", gender: rosterEntry ? rosterEntry.gender : "", position: FB.position(rosterEntry) }, currentUser);
           g.joined = g.joined.filter(function (p) { return p.id !== id; }); g.passed = g.passed.filter(function (p) { return p.id !== id; });
           (body.status === "in" ? g.joined : g.passed).push(person);
           if (g.draw) {
-            var refreshed = FB.refreshDrawAttendance(g.draw.teams, drawingPlayers(g));
+            var refreshed = FB.refreshDrawAttendance(g.draw.teams, drawingPlayers(g), g.draw.gradeLabels);
             g.draw.teams = refreshed.teams; g.draw.needsRedraw = false; g.draw.redrawReason = null;
           }
         } else if (action === "draw") {
           if (method === "DELETE") g.draw = null;
-          else { var players = drawingPlayers(g, body.preferredTeamsEnabled !== false), pairs = body.separatePairs || [];
+          else if (body.mode === "grade") {
+            var draft = FB.gradeDraft(drawingPlayers(g, false), body.gradeEdits);
+            if (draft.error) throw new Error(draft.error);
+            g.sessionGrades = Object.assign({}, g.sessionGrades, Object.fromEntries((body.gradeEdits || []).map(function (e) { return [e.id, e.grade]; })));
+            g.draw = { at: Date.now(), preferredTeamsEnabled: false, separatePairs: [], published: false, teams: draft.teams, gradeLabels: draft.gradeLabels };
+          } else { var players = drawingPlayers(g, body.preferredTeamsEnabled !== false), pairs = body.separatePairs || [];
             if (!Array.isArray(pairs) || pairs.length > 100 || pairs.some(function(pair) { return !Array.isArray(pair) || pair.length !== 2 || pair[0] === pair[1] || pair.some(function(id) { return !players.some(function(p) { return p.id === id; }); }); })) throw new Error("Choose two different players who joined this session.");
             players.forEach(function(p) { p.separateFrom = pairs.filter(function(pair) { return pair.indexOf(p.id) >= 0; }).map(function(pair) { return pair.find(function(id) { return id !== p.id; }); }); });
             var sorted = FB.sort(players, "fair", body.n); if (sorted.error) throw new Error(sorted.error); g.draw = { at: Date.now(), preferredTeamsEnabled: body.preferredTeamsEnabled !== false, separatePairs: pairs, published: false, teams: sorted.teams }; }
@@ -625,7 +642,7 @@
             var candidate = g.draw.teams.map(function (team) { return team.map(function (player) {
               return Object.assign({}, player, { teammateGroupId: currentGroups.get(player.id) || null });
             }); });
-            var moved = FB.moveTeamMember(candidate, body.id, body.team);
+            var moved = FB.moveTeamMember(candidate, body.id, body.team, body.individual === true);
             if (moved.error) throw new Error(moved.error);
             if (moved.teams.some(function(team) { return (g.draw.separatePairs || []).some(function(pair) { return pair.every(function(id) { return team.some(function(p) { return p.id === id; }); }); }); })) throw new Error("These players must stay on separate teams.");
             g.draw.teams = moved.teams;
@@ -726,7 +743,7 @@
       if (g.joined.length >= 24 || g.joined.concat(g.passed).some(function (player) {
         return previewNorm(player.member || player.name) === previewNorm(member.name) || player.id === id;
       })) return;
-      g.joined.push(Object.assign({}, member, { id: id, member: member.name }));
+      g.joined.push(Object.assign({}, member, { id: id, member: member.name, grade: member.grade || (g.joined.length >= 20 ? "Alumni" : "G" + (9 + g.joined.length % 4)) }));
     }
     d.roster.forEach(function (member, index) { addMember(member, "demo-signup-roster-" + index); });
     for (var i = 0; g.joined.length < 24; i++) {
@@ -738,6 +755,11 @@
       }
       addMember(member, "demo-signup-" + i);
     }
+    // Re-running an old, already full sample should offer Alumni on the next
+    // draw. Only update generated players, leaving session edits and teams intact.
+    g.joined.slice(20,24).forEach(function (player) {
+      if (/^demo-signup-\d+$/.test(player.id) && !(g.sessionGrades || {})[player.id]) player.grade = "Alumni";
+    });
     if (g.joined.length !== count) g.draw = null;
     d.version++;
     persist();

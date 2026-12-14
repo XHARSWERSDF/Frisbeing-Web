@@ -31,6 +31,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const FB = require(path.join(__dirname, "..", "assets", "engine.js"));
+const PETournament = require("../assets/pe-tournament.js");
 const AttendanceAwards = require("../assets/attendance-awards.js");
 function attendanceFrequencies() { return AttendanceAwards.frequencyStats(db.users, db.schedule, db.games, Date.now(), CLUB_TZ); }
 function passionSupermanState(user) {
@@ -460,7 +461,8 @@ function relinkAccounts() {
 
 /* What an account holder is told about themselves. Never their tier. */
 function signupGrade(value) {
-    if (/^ms$/i.test(String(value || "").trim())) return "MS";
+  if (/^(?:alumni|alumnus|alumna|graduated(?: folks)?|校友|毕业生)$/i.test(String(value || "").trim())) return "Alumni";
+  if (/^ms$/i.test(String(value || "").trim())) return "MS";
   const grade = String(value || "").trim().replace(/^(?:grade|g)\s*/i, "").replace(/\s+/g, "");
   return /^(?:[1-9]|1[0-2])$/.test(grade) ? "G" + grade : null;
 }
@@ -647,7 +649,8 @@ function currentName(p) {
    Tier and gender come from their entry on the squad list; anyone not linked
    to it yet plays as T4. Only attending members contribute teammate bonuses. */
 function joinedPlayers(game, preferredTeamsEnabled = !game.draw || game.draw.preferredTeamsEnabled !== false) {
-  if (Array.isArray(game.attendanceSnapshot)) return game.attendanceSnapshot.map((player) => ({ ...player, teammateGroupId: preferredTeamsEnabled ? player.teammateGroupId : null }));
+  const grades = game.sessionGrades || {};
+  if (Array.isArray(game.attendanceSnapshot)) return game.attendanceSnapshot.map((player) => ({ ...player, grade: grades[player.id] || signupGrade(player.grade), teammateGroupId: preferredTeamsEnabled ? player.teammateGroupId : null }));
   const out = [];
   for (const [userId, answer] of Object.entries(game.rsvps)) {
     if (answer !== "in") continue;
@@ -657,6 +660,7 @@ function joinedPlayers(game, preferredTeamsEnabled = !game.draw || game.draw.pre
     out.push({
       id: user.id,
       name: user.name || nameFromEmail(user.email),
+      grade: grades[user.id] || signupAccountGrade(user) || signupGrade(entry && entry.grade),
       member: entry ? entry.name : null,
       tier: entry ? entry.tier : "U",
       gender: entry ? entry.gender : "",
@@ -664,7 +668,7 @@ function joinedPlayers(game, preferredTeamsEnabled = !game.draw || game.draw.pre
       teammateGroupId: preferredTeamsEnabled ? (teammateGroupFor(user.id) || {}).id || null : null
     });
   }
-  for (const guest of game.guests || []) if (!rosterSuspended(guest.name)) out.push({ id: guest.id, name: guest.name, member: null, tier: "B", gender: "", position: "c", teammateGroupId: null });
+  for (const guest of game.guests || []) if (!rosterSuspended(guest.name)) out.push({ id: guest.id, name: guest.name, grade: grades[guest.id] || signupGrade(guest.grade), member: null, tier: "B", gender: "", position: "c", teammateGroupId: null });
   const pairs = game.draw && game.draw.separatePairs || [];
   out.forEach(p => { p.separateFrom = pairs.filter(pair => pair.includes(p.id)).map(pair => pair.find(id => id !== p.id)); });
   return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -732,10 +736,12 @@ function gameView(date, who, today = clubDate()) {
           .map((u) => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name))
       : [];
     if (draw) {
-      const currentGroups = new Map(joinedPlayers(game).map((player) => [player.id, player.teammateGroupId || null]));
+      view.gradeLabels = draw.gradeLabels || null;
+      const attendees = new Map(view.joined.map(player => [player.id, player]));
       view.redrawReason = draw.redrawReason || null;
       view.teams = draw.teams.map((t) => t.map((p) => ({
-        id: p.id, name: currentName(p), member: p.member, tier: p.tier, gender: p.gender, position: FB.position(p), teammateGroupId: currentGroups.get(p.id) || null, lateJoin: !!p.lateJoin
+        id: p.id, name: currentName(p), member: p.member, tier: p.tier, gender: p.gender, position: FB.position(p),
+        grade: attendees.get(p.id)?.grade || p.grade || null, teammateGroupId: attendees.get(p.id)?.teammateGroupId || null, lateJoin: !!p.lateJoin
       })));
     }
   }
@@ -885,6 +891,23 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, {});
 
   try {
+    if (route === "/pe-tournament-seven" && ["GET", "PUT"].includes(req.method)) {
+      if (req.method === "GET") return send(res, 200, {
+        state: db.peTournamentSeven || PETournament.empty(), canEdit: runsTheClub(whoIs(req))
+      });
+      const action = await readBody(req);
+      if (!runsTheClub(whoIs(req))) return refuse(res, whoIs(req));
+      const previous = db.peTournamentSeven;
+      const state = previous || PETournament.empty();
+      if (!action || action.version !== state.version) return send(res, 409, { error: "Scores changed on another device. Review the latest result before saving." });
+      let next;
+      try { next = PETournament.change(state, action, limit => crypto.randomInt(limit)); }
+      catch (error) { return send(res, 400, { error: error.message }); }
+      db.peTournamentSeven = next;
+      try { save(); } catch (error) { db.peTournamentSeven = previous; throw error; }
+      return send(res, 200, { state: next, canEdit: true });
+    }
+
     /* --- read: open to everyone, this is a club noticeboard ------------- */
 
     if (route === "/version" && req.method === "GET") {
@@ -904,6 +927,29 @@ const server = http.createServer(async (req, res) => {
         teams: db.teams,
         updatedAt: db.updatedAt
       });
+    }
+
+    if (route === "/home-notice" && req.method === "GET") {
+      const notice = db.homeNotice;
+      return send(res, 200, { notice: notice && !notice.visible && !runsTheClub(whoIs(req)) ? {visible:false} : notice || null });
+    }
+    if (route === "/home-notice" && req.method === "PUT") {
+      const who = whoIs(req);
+      if (!who) return send(res, 401, { error: "Sign in to edit the notice." });
+      if (!runsTheClub(who)) return send(res, 403, { error: "Only club admins can edit the notice." });
+      const input = await readBody(req);
+      if (!input || !["Special event", "Club news", "Heads up"].includes(input.category) ||
+          typeof input.visible !== "boolean") return send(res, 400, { error: "Invalid notice." });
+      const notice = { category: input.category, visible: input.visible };
+      for (const [key, limit] of Object.entries({ title:65, when:65, where:60, message:600 })) {
+        if (typeof input[key] !== "string" || input[key].trim().length > limit)
+          return send(res, 400, { error: "Invalid notice " + key + "." });
+        notice[key] = input[key].trim();
+      }
+      if (!notice.title) return send(res, 400, { error: "Add a title." });
+      db.homeNotice = notice;
+      save();
+      return send(res, 200, { notice });
     }
 
     if (route === "/member-honours" && req.method === "GET") {
@@ -1362,7 +1408,7 @@ const server = http.createServer(async (req, res) => {
         if (date < clubDate() || game.attendanceFinalizedAt) continue;
         targets.forEach(target => { if (game.rsvps[target.id] === "in") game.rsvps[target.id] = "out"; });
         if (game.guests) game.guests = game.guests.filter(guest => FB.norm(guest.name) !== FB.norm(member.name));
-        if (game.draw) game.draw.teams = FB.refreshDrawAttendance(game.draw.teams, joinedPlayers(game)).teams;
+        if (game.draw) game.draw.teams = FB.refreshDrawAttendance(game.draw.teams, joinedPlayers(game), game.draw.gradeLabels).teams;
       }
       db.gamesVersion++; db.version++; save();
       return send(res, 200, { name: member.name, gameSuspended: body.suspended });
@@ -1453,7 +1499,7 @@ const server = http.createServer(async (req, res) => {
       const user = db.users.find(u => u.id === accountRole[1]);
       if (!user) return send(res, 404, { error: "No such account." });
       if (user.email === LEADER_EMAIL) return send(res, 403, { error: "Harry Xu's Admin Manager role cannot be changed." });
-      if (!body || !["player", "admin", "retired_admin"].includes(body.role)) return send(res, 400, { error: "Choose Member, Admin or Retired Admin." });
+      if (!body || !["player", "admin", "retired_admin"].includes(body.role)) return send(res, 400, { error: "Choose Member, Admin or Veteran." });
       const previous = roleFor(user.email);
       if (previous !== body.role) {
         db.roleAssignments[user.email] = body.role;
@@ -1626,7 +1672,7 @@ const server = http.createServer(async (req, res) => {
       } else {
         const name = typeof (body.fullName || body.name) === "string" ? (body.fullName || body.name).trim().replace(/\s+/g, " ") : "";
         const grade = signupGrade(body.grade);
-        if (!grade) return send(res, 400, { error: "Choose a grade: MS, G9, G10, G11 or G12." });
+        if (!grade) return send(res, 400, { error: "Choose a grade: MS, G9, G10, G11, G12 or Alumni." });
         if (!name || name.length > 80 || /[\x00-\x1f]/.test(name)) return send(res, 400, { error: "Enter a full name of 1–80 characters." });
         const sameName = db.users.filter(u => signupFullNames(u).some(n => FB.norm(n) === FB.norm(name)));
         const matches = sameName.filter(u => signupAccountGrade(u) === grade);
@@ -1646,7 +1692,7 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (game.draw) {
-        game.draw.teams = FB.refreshDrawAttendance(game.draw.teams, joinedPlayers(game)).teams;
+        game.draw.teams = FB.refreshDrawAttendance(game.draw.teams, joinedPlayers(game), game.draw.gradeLabels).teams;
         game.draw.needsRedraw = false;
         game.draw.redrawReason = null;
         game.draw.updatedAt = Date.now();
@@ -1680,7 +1726,7 @@ const server = http.createServer(async (req, res) => {
       game.rsvps[who.user.id] = body.status;
       if (game.friendAccountOwners) delete game.friendAccountOwners[who.user.id];
       if (game.draw) {
-        const refreshed = FB.refreshDrawAttendance(game.draw.teams, joinedPlayers(game));
+        const refreshed = FB.refreshDrawAttendance(game.draw.teams, joinedPlayers(game), game.draw.gradeLabels);
         game.draw.teams = refreshed.teams;
         game.draw.needsRedraw = false;
         game.draw.redrawReason = null;
@@ -1712,31 +1758,35 @@ const server = http.createServer(async (req, res) => {
       if (date !== clubDate()) return send(res, 400, { error: "Teams can be drawn on the session day." });
 
       const body = await readBody(req);
+      if (body.mode !== undefined && !["fair", "grade"].includes(body.mode)) return send(res, 400, { error: "Choose a valid sort mode." });
+      const byGrade = body.mode === "grade";
       const n = Math.floor(Number(body.n));
-      if (!(n >= 2 && n <= TEAM_LETTERS.length)) {
+      if (!byGrade && !(n >= 2 && n <= TEAM_LETTERS.length)) {
         return send(res, 400, { error: "Pick between 2 and " + TEAM_LETTERS.length + " teams." });
       }
-      const preferredTeamsEnabled = body.preferredTeamsEnabled !== false;
+      const preferredTeamsEnabled = !byGrade && body.preferredTeamsEnabled !== false;
       const players = joinedPlayers(game, preferredTeamsEnabled);
-      if (players.length < n) {
+      if (!byGrade && players.length < n) {
         return send(res, 400, { error: players.length + " joined so far - not enough for " + n + " teams." });
       }
-      const separatePairs = body.separatePairs === undefined ? (game.draw && game.draw.separatePairs || []) : body.separatePairs;
+      const separatePairs = byGrade ? [] : body.separatePairs === undefined ? (game.draw && game.draw.separatePairs || []) : body.separatePairs;
       const joinedIds = new Set(players.map(p => p.id));
       if (!Array.isArray(separatePairs) || separatePairs.length > 100 || separatePairs.some(pair => !Array.isArray(pair) || pair.length !== 2 || pair[0] === pair[1] || pair.some(id => !joinedIds.has(id)))) return send(res, 400, { error: "Choose two different players who joined this session." });
       players.forEach(p => { p.separateFrom = separatePairs.filter(pair => pair.includes(p.id)).map(pair => pair.find(id => id !== p.id)); });
-      /* Keep attending teammate groups together. The shared engine enforces
-         size and Fris Index limits, then balances gender. */
-      const result = FB.sort(players, "fair", n);
+      const result = byGrade ? FB.gradeDraft(players, body.gradeEdits) : FB.sort(players, "fair", n);
       if (result.error) return send(res, 400, { error: result.error });
+      if (byGrade && body.gradeEdits) {
+        game.sessionGrades = { ...game.sessionGrades, ...Object.fromEntries(body.gradeEdits.map(e => [e.id, e.grade])) };
+      }
       game.draw = {
+        gradeLabels: result.gradeLabels || null,
         at: Date.now(),
         by: who.user.email,
         preferredTeamsEnabled,
         separatePairs,
         published: false,
         teams: result.teams.map((t) => t.map((p) => ({
-          id: p.id, name: p.name, member: p.member, tier: p.tier, gender: p.gender, position: FB.position(p), teammateGroupId: p.teammateGroupId || null, separateFrom: p.separateFrom || []
+          id: p.id, name: p.name, grade: p.grade, member: p.member, tier: p.tier, gender: p.gender, position: FB.position(p), teammateGroupId: p.teammateGroupId || null, separateFrom: p.separateFrom || []
         })))
       };
       db.gamesVersion++;
@@ -1775,7 +1825,8 @@ const server = http.createServer(async (req, res) => {
       const date = assignment[1];
       if (!isDateString(date) || !sessionKind(date)) return send(res, 400, { error: "There is no game on that day." });
       finalizeAttendanceDue();
-      const historical = date < clubDate() || !!(db.games[date] && db.games[date].attendanceFinalizedAt);
+      // Attendance freezes at 21:00. Today's team edits still need publication.
+      const historical = date < clubDate();
       const body = await readBody(req);
       const game = db.games[date];
       if (!game || !game.draw) return send(res, 409, { error: "Draw the teams first." });
@@ -1796,7 +1847,7 @@ const server = http.createServer(async (req, res) => {
       if (target !== source) {
         const currentGroups = new Map(joinedPlayers(game).map((attendee) => [attendee.id, attendee.teammateGroupId || null]));
         const candidate = game.draw.teams.map((team) => team.map((member) => ({ ...member, teammateGroupId: currentGroups.get(member.id) || null })));
-        const moved = FB.moveTeamMember(candidate, player.id, target);
+        const moved = FB.moveTeamMember(candidate, player.id, target, body.individual === true);
         if (moved.error) return send(res, 409, { error: moved.error });
         if (body.position !== undefined) moved.teams[target].find((p) => p.id === player.id).position = body.position;
         if (moved.teams.some(team => (game.draw.separatePairs || []).some(pair => pair.every(id => team.some(p => p.id === id))))) return send(res, 409, { error: "These players must stay on separate teams." });

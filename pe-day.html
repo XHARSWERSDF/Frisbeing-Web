@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PE Day scoreboard · Frisbeing UF</title><link rel="icon" href="assets/icon-192.png">
+<link rel="stylesheet" href="assets/pe-scoreboard.css"></head>
+<body>
+<header><nav><a href="index.html#club-home" class="brand"><img src="assets/monogram.png" alt="">Frisbeing UF</a><a href="admin.html">Account</a></nav>
+<div class="hero"><div><div class="kicker">Inter-grade frisbee league</div><h1>PE Day scoreboard</h1><p>10 December 2026 &nbsp;·&nbsp; 3:30–6:00 PM</p></div><div class="counter"><strong id="total">0 / 18</strong><span>games scored</span></div></div></header>
+<main><div class="toolbar"><div id="mode">Loading scorecard…</div><button id="practice" type="button" hidden>Try scoring</button></div>
+<p id="feedback" role="status"></p>
+<section id="podium" hidden></section>
+
+<div class="columns"><section><h2>Cross-grade round robin</h2><p id="explain">20-minute games · 5-minute field changes · Awards at 5:55 PM</p><div id="games"></div></section>
+<aside><h2>Standings</h2><div id="tables"></div><details><summary>Scoring &amp; tiebreaks</summary><p>Every squad plays each eligible opponent once. G9 plays six games and all other squads play five. A win earns 3 points, a draw 1. Rank by points per game (PPG), then goal difference per game (GD/G). Use head-to-head for two tied opponents who met, then draw lots for unresolved ties.</p><p>Add each grade’s two squad places. For Grade 9, double its only squad’s place. Lowest total wins. Best individual finish breaks a tie.</p></details></aside></div></main>
+<dialog id="editor"><form id="form"><h2 id="editTitle">Record result</h2><p id="editMeta"></p><div class="inputs"><label><span id="left"></span><input id="leftScore" type="number" min="0" max="999" step="1" required inputmode="numeric"></label><label><span id="right"></span><input id="rightScore" type="number" min="0" max="999" step="1" required inputmode="numeric"></label></div><p id="editError" role="status"></p><div class="actions"><button type="button" id="cancel">Cancel</button><button type="button" id="clear">Clear result</button><button id="save" class="solid">Save result</button></div></form></dialog>
+<script src="assets/server-config.js"></script><script src="assets/auth-config.js"></script><script src="assets/auth.js"></script><script src="assets/pe-tournament.js?v=7teams"></script><script src="assets/pe-scoreboard.js?v=7teams"></script>
+</body></html>

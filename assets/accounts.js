@@ -91,9 +91,9 @@
         var rolePick = document.createElement("select");
         rolePick.className = "account-role";
         rolePick.setAttribute("aria-label", "Role for " + a.name);
-        [["player", "Member"], ["admin", "Admin"], ["retired_admin", "Retired Admin · Veteran"]].forEach(function (spec) {
+        ["player", "admin", "retired_admin"].forEach(function (role) {
           var option = document.createElement("option");
-          option.value = spec[0]; option.textContent = spec[1]; option.selected = spec[0] === a.role;
+          option.value = role; option.textContent = FBAuth.ROLE_NAME[role]; option.selected = role === a.role;
           rolePick.appendChild(option);
         });
         rolePick.addEventListener("change", function () { changeRole(a, rolePick.value, rolePick); });
@@ -140,7 +140,7 @@
   function changeRole(a, role, pick) {
     pick.disabled = true;
     FBStore._request("/accounts/" + a.id + "/role", { method:"PUT", body:{role:role} }).then(function () {
-      say("good", "<b>" + esc(a.name) + "</b> is now <b>" + esc(FBAuth.ROLE_NAME[role]) + "</b>." + (role === "retired_admin" ? " Veteran recognition is shown; admin permissions are removed." : ""));
+      say("good", "<b>" + esc(a.name) + "</b> is now <b>" + esc(FBAuth.ROLE_NAME[role]) + "</b>." + (role === "retired_admin" ? " This role includes a badge and member access only." : ""));
       document.dispatchEvent(new Event("member-roles-changed"));
       load();
     }, function (err) {

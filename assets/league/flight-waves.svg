@@ -1,0 +1,61 @@
+<svg id="still" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 800" preserveAspectRatio="none">
+  <style>
+    .ribbon { fill: white; opacity: .105 }
+    .contours, .current { fill: none; stroke: white; stroke-width: 1.8; opacity: .26 }
+    .current { opacity: 0; stroke-linecap: round }
+    @media (prefers-reduced-motion: no-preference) {
+      .upper { transform-origin: 445px 105px; animation: upper-swell 10s ease-in-out infinite alternate }
+      .lower { transform-origin: 928px 738px; animation: lower-swell 13s ease-in-out -4s infinite alternate }
+      .current { opacity: .27; stroke-dasharray: 9 91 }
+      .upper .current { animation: trace 8s linear infinite }
+      .lower .current { animation: trace 11s linear -3s infinite reverse }
+    }
+    svg:target .upper, svg:target .lower, svg:target .current { animation: none }
+    svg:target .current { opacity: 0 }
+    @keyframes upper-swell {
+      from { transform: translate(-18px,-7px) skewY(-2deg) scaleY(.95) }
+      to   { transform: translate(26px,12px) skewY(1.7deg) scaleY(1.07) }
+    }
+    @keyframes lower-swell {
+      from { transform: translate(22px,9px) skewY(1.6deg) scaleY(1.04) }
+      to   { transform: translate(-24px,-13px) skewY(-1.8deg) scaleY(.94) }
+    }
+    @keyframes trace { from { stroke-dashoffset: 0 } to { stroke-dashoffset: -100 } }
+  </style>
+  <defs>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" x2="1440">
+      <stop offset="0" stop-color="#c8dfac"/>
+      <stop offset=".5" stop-color="#c8dfac"/>
+      <stop offset=".5" stop-color="#456839"/>
+      <stop offset="1" stop-color="#456839"/>
+    </linearGradient>
+    <path id="upper-edge" pathLength="100" d="M-60 215 C130 205 252 30 449 74 S727 173 892 -32"/>
+    <path id="lower-edge" pathLength="100" d="M515 846 C792 572 924 849 1161 670 S1353 476 1495 499"/>
+    <!-- Motion changes the shapes in the mask. The two inks stay aligned with midfield. -->
+    <mask id="waves" maskUnits="userSpaceOnUse" x="0" y="0" width="1440" height="800">
+      <g class="upper">
+        <path class="ribbon" d="M-60 215 C130 205 252 30 449 74 S727 173 892 -32
+                 C724 204 613 144 445 105 S152 261 -60 281Z"/>
+        <g class="contours">
+          <path d="M-60 196 C143 179 248 12 452 57 S718 161 876 -33"/>
+          <use href="#upper-edge"/>
+          <path d="M-60 302 C156 280 286 84 443 122 S741 221 916 -33"/>
+          <path d="M-60 328 C154 306 296 105 442 142 S749 244 939 -32"/>
+        </g>
+        <use href="#upper-edge" class="current"/>
+      </g>
+      <g class="lower">
+        <path class="ribbon" d="M515 846 C792 572 924 849 1161 670 S1353 476 1495 499
+                 L1495 554 C1364 512 1310 622 1176 707 S928 758 817 739 S640 753 515 846Z"/>
+        <g class="contours">
+          <path d="M488 846 C781 538 921 832 1149 653 S1351 452 1495 479"/>
+          <use href="#lower-edge"/>
+          <path d="M538 847 C780 616 934 886 1188 724 S1368 551 1495 577"/>
+          <path d="M564 847 C798 640 947 908 1201 741 S1382 574 1495 600"/>
+        </g>
+        <use href="#lower-edge" class="current"/>
+      </g>
+    </mask>
+  </defs>
+  <rect width="1440" height="800" fill="url(#ink)" mask="url(#waves)"/>
+</svg>

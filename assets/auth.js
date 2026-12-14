@@ -25,7 +25,7 @@
   var PKCE = "frisbeing.pkce.v1";
   var listeners = [];
 
-  var ROLE_NAME = { leader: "Admin Manager", admin: "Admin", retired_admin: "Retired Admin", player: "Member" };
+  var ROLE_NAME = { leader: "Admin Manager", admin: "Admin", retired_admin: "Veteran", player: "Member" };
   var SCOPE = "openid profile email";
 
   function serverMode() { return !!(SRV.apiBase && String(SRV.apiBase).trim()); }
@@ -132,7 +132,7 @@
         }).join(" ");
     },
     accountRoleLabel: function (role) {
-      return { player: "Member", admin: "Admin", leader: "Admin Manager", retired_admin: "Retired Admin" }[role] || "Member";
+      return ROLE_NAME[role] || "Member";
     },
     serverMode: serverMode,
     configured: configured,
@@ -148,7 +148,7 @@
       };
     },
 
-    /* Admin Manager, admin, retired admin or member; null when signed out. */
+    /* Admin Manager, admin, Veteran or member; null when signed out. */
     role: function () {
       var s = readSession();
       if (!s) return null;

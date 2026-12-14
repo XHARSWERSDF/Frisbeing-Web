@@ -56,12 +56,12 @@ next to each account. The server checks this permission on every role change:
 - `LEADER_EMAIL` — the supreme leader
 - `ADMIN_EMAILS` — initial admins, until Harry changes their appointment
 - `admin` — an appointed admin with the existing admin permissions
-- `retired_admin` — a Retired Admin with regular member permissions, a dark-gold
+- `retired_admin` — a Veteran with regular member permissions, a dark-gold
   name and a shield/star **Veteran** badge
 - `player` — a regular member
 
-Harry can designate former admins as Retired Admin without temporarily granting
-admin access. He may reappoint a retired admin, or select Member to remove
+Harry can designate former admins as Veterans without temporarily granting
+admin access. He may reappoint a Veteran, or select Member to remove
 admin access without Veteran recognition.
 His own Admin Manager role cannot be changed or removed through these controls.
 Appointments are saved by email in `roleAssignments`, with a `roleHistory`
@@ -121,7 +121,7 @@ like to be called.
   the squad list (which carries the skill tier).
 - `preferred` is what they like to be called; it becomes their display name.
   Leave it `""` to fall back to the full name.
-- `grade` is free text, only there to tell current members from graduated ones.
+- `grade` is used for guest matching and the admin grade draw. Use `MS`, a grade such as `G11`, or `Alumni`. The existing `Graduated Folks` label maps to `Alumni`.
 
 On each sign-in the server looks the address up here: the display name is
 `preferred` (or `name`), and the squad match tries `name` first, then falls
@@ -400,3 +400,9 @@ No-account signup requires Grade and Full name. Grades accept 11, G11 or Grade 1
 Account friend signups expose `accountFriendSignups` to their sponsor, separately from temporary guests. DELETE `/game/:date/friends` accepts the sponsored account ID to cancel its RSVP before cutoff. Only the original sponsor may remove it; a friend who leaves and rejoins independently takes control of their own signup. The sponsor leaving does not cancel their friends.
 
 Admin draw requests accept `separatePairs: [[playerId, playerId], ...]` for distinct currently joined players. The fair search enforces these pairs alongside team size, Index, Tier and Preferred Teammate rules; conflicting constraints fail without replacing the existing draw. Rules are stored with the draw and returned only in the admin view. Manual moves cannot put a restricted pair together.
+
+### Sorting by grade
+
+In Game, an admin can choose **By grade** for today's session and review grades before spinning the disc. The draw needs at least two grades. A grade correction is saved for this session only when the draw succeeds. Alumni have their own column after the school grades when present. Players with unknown grades join the smallest teams. Team letters stay fixed when players move, and later sign-ups join their grade's team. A new grade adds a team up to the 12-team limit.
+
+`POST /game/:date/draw` accepts `{"mode":"grade","gradeEdits":[{"id":"player-id","grade":"G11"}]}`. Only admins receive grade labels and player grades. The balanced draw retains its teammate and separation rules. Dragging keeps grouped players together. The Move menu sends `individual: true` to `PUT /game/:date/assignment` to move one player. The change preserves the player's saved teammate preferences. Publish the updated draft to share it with players.

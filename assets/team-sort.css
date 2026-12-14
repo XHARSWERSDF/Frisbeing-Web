@@ -1,0 +1,110 @@
+/* Session team controls */
+.friend-signup .friend-grades { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 520px) {
+  .friend-signup .friend-grades { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.sort-modes {
+  display: inline-flex;
+  margin: 22px auto 6px;
+  border: 1px solid var(--line);
+  padding: 4px;
+  background: var(--pitch);
+}
+.sort-modes button {
+  border: 0;
+  color: var(--silver);
+  background: transparent;
+  min-width: 108px;
+  padding: 12px 18px;
+  font: 700 14px/1.3 var(--f-body);
+  cursor: pointer;
+}
+.sort-modes button:hover { color: var(--chalk); }
+.sort-modes button[aria-pressed="true"] { background: var(--chalk); color: var(--green); }
+.sort-modes button:focus-visible, .grade-editor summary:focus-visible,
+.grade-editor select:focus-visible, .move-player:focus-visible {
+  outline: 2px solid var(--silver);
+  outline-offset: 2px;
+}
+.grade-summary, .grade-editor, .move-hint {
+  margin: 14px auto;
+  font: 500 14px/1.55 var(--f-body);
+  color: var(--silver);
+}
+.grade-summary p, .grade-editor p { margin: 6px 0; }
+.grade-counts { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 22px; margin-bottom: 12px; }
+.grade-counts span { font-weight: 700; }
+.grade-counts b { margin-left: 5px; font: 400 25px/1.2 var(--f-display); color: var(--chalk); }
+.grade-editor { max-width: 640px; padding: 0 0 12px; }
+.grade-editor summary { width: fit-content; margin: auto; color: var(--chalk); padding: 10px; cursor: pointer; font-weight: 700; }
+.grade-editor > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 0 22px;
+  margin-top: 14px;
+}
+.grade-editor label {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.grade-editor select, .move-player {
+  flex: none;
+  padding: 7px 4px;
+  background: var(--pitch);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--chalk);
+  font: 600 13px/1.4 var(--f-body);
+  cursor: pointer;
+}
+.grade-editor select { width: 102px; }
+.move-player { width: 70px; margin-left: auto; }
+.grade-editor select:hover, .move-player:hover { border-color: var(--silver); }
+.move-player:disabled { opacity: .6; }
+.draw-zone .teams-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+.teams-grid .team { min-width: 0; padding: 18px 15px; }
+.teams-grid .team-hd { align-items: center; gap: 6px 12px; }
+.teams-grid .team-hd .nm { font-size: 24px; }
+.teams-grid:has(.team:nth-child(5)) .team-hd { align-items: flex-start; flex-direction: column; }
+.teams-grid:has(.team:nth-child(5)) .team-index { margin-left: 0; }
+.assignment-person { min-width: 0; flex: 1; }
+.player-grade { display: block; margin-top: 3px; color: var(--silver); font-size: 12px; }
+@media (pointer: coarse) {
+  .grade-editor select, .move-player { min-height: 44px; font-size: 16px; }
+  .move-player { width: 78px; }
+  .assignment-row[data-drag-player-id] { touch-action: pan-y; }
+}
+.grade-counts { align-items: center; }
+.grade-counts small { font: 500 13px var(--f-body); }
+.sort-preview-tools {
+  position: fixed;
+  left: 12px;
+  bottom: 14px;
+  z-index: 1202;
+  color: var(--chalk);
+  background: var(--ink);
+  border: 1px solid var(--line);
+  font: 600 12px var(--f-body);
+}
+.sort-preview-tools summary { padding: 12px; cursor: pointer; }
+.sort-preview-tools[open] { padding: 6px; max-height: 72vh; overflow: auto; width: min(350px, 94vw); }
+.sort-preview-tools > :not(summary) {
+  position: static !important;
+  transform: none;
+  flex-direction: column;
+  margin: 6px 0;
+  width: 100%;
+}
+@media (max-width: 430px) {
+  .ui-preview .sort-preview-tools { bottom: 64px; }
+}

@@ -8,7 +8,7 @@ const net = require('node:net');
 const { spawn } = require('node:child_process');
 const vm = require('node:vm');
 
-async function serverFixture(t, seed) {
+async function serverFixture(t, seed, localTime = '12:00:00') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frisbeing-teammates-'));
   const file = path.join(dir, 'data.json');
   const users = Array.from({ length: 6 }, (_, i) => ({ id: (i + 1).toString(16).padStart(16, '0'),
@@ -24,7 +24,7 @@ async function serverFixture(t, seed) {
   await new Promise(resolve => listener.close(resolve));
   const clockFile = path.join(dir, 'clock.cjs');
   const clubToday = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  const clockTime = Date.parse(clubToday + 'T12:00:00+08:00');
+  const clockTime = Date.parse(clubToday + 'T' + localTime + '+08:00');
   fs.writeFileSync(clockFile, `const RealDate=Date;global.Date=class extends RealDate {constructor(...args){super(...(args.length?args:[${clockTime}]));}static now(){return ${clockTime};}};`);
   const child = spawn(process.execPath, ['--require', clockFile, path.resolve('server/server.js')], {
     env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_FILE: file }, stdio: ['ignore', 'pipe', 'pipe']
@@ -184,6 +184,9 @@ test('server draw attaches only attending teammates and persists their Fris Inde
   assert.ok(moved.teams[1 - source].some(p => p.id === f.users[1].id));
   assert.ok(moved.teams[1 - source].some(p => p.id === f.users[2].id), 'attending teammate moves with them');
   assert.equal(moved.drawn, false);
+  const solo = await f.api(0, 'PUT', `/game/${today}/assignment`, { id: f.users[1].id, team: source, individual: true });
+  assert.ok(solo.teams[source].some(p => p.id === f.users[1].id));
+  assert.ok(solo.teams[1 - source].some(p => p.id === f.users[2].id));
   await f.api(1, 'POST', `/game/${today}/draw`, { n: 2, preferredTeamsEnabled: false }, 403);
   const independent = await f.api(0, 'POST', `/game/${today}/draw`, { n: 2, preferredTeamsEnabled: false });
   assert.equal(independent.preferredTeamsEnabled, false);
@@ -505,4 +508,212 @@ test('admins draw with separate pairs, persist them, reject invalid pairs and pr
   const after=await f.api(0,'GET',`/game?date=${date}`);
   assert.deepEqual(after.separatePairs,[pair]);
   assert.equal(after.teams[first].some(p=>p.id===pair[0]),true);
+});
+
+test('grade draw handles missing grades, rejects invalid edits and keeps manual moves through attendance changes', () => {
+  const FB = require('../assets/engine.js');
+  const players = ['G11', 'G9', 'G11', null, 'G12', 'G11'].map((grade, id) => ({
+    id: String(id), grade, teammateGroupId: 'same-group', separateFrom: ['1']
+  }));
+  const draft = FB.gradeDraft(players);
+  assert.deepEqual(draft.gradeLabels, ['G9', 'G11', 'G12']);
+  assert.deepEqual(draft.teams.map(team => team.length), [2, 3, 1]);
+  assert.equal(draft.missing, 1);
+  assert.ok(draft.teams.flat().every(p => !p.teammateGroupId && !p.separateFrom.length));
+  assert.ok(FB.gradeDraft(players.slice(0, 1)).error);
+  assert.ok(FB.gradeDraft(players, [{id:'3', grade:'G20'}]).error);
+  assert.ok(FB.gradeDraft(players, [{id:'7', grade:'G11'}]).error);
+  const moved = FB.moveTeamMember(draft.teams, '2', 0);
+  const next = FB.refreshDrawAttendance(moved.teams, players.slice(0, 5).concat(
+    {id:'6', grade:'G12'}, {id:'7', grade:'G10'}), draft.gradeLabels);
+  assert.ok(next.teams[0].some(p => p.id === '2'));
+  assert.ok(next.teams[2].some(p => p.id === '6' && p.lateJoin));
+  assert.equal(draft.gradeLabels[3], 'G10');
+  assert.equal(next.teams[3][0].id, '7');
+  assert.deepEqual(next.teams.flat().map(p => p.id).sort(), ['0','1','2','3','4','6','7']);
+});
+
+test('admins can draft by grade, edit grades for one session, move and republish without leaking grades', async t => {
+  const date = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const f = await serverFixture(t, data => {
+    data.users[0].email = 'justin.he_27@tsinglan.org';
+    data.users.forEach((u,i) => { u.grade = ['Grade 12', 'G9', '11', 'G11', null, 'G9'][i]; });
+    data.schedule = { weekdays: [], added: [date], removed: [], since: date };
+    data.teammateGroups = [{id:'cross-grade', leaderId:data.users[1].id, members:[data.users[1].id,data.users[2].id]}];
+    data.games = { [date]: { rsvps: Object.fromEntries(data.users.slice(0,5).map(p => [p.id, 'in'])),
+      guests:[{id:'guest-1',name:'Test Guest',grade:'G10',ownerId:data.users[0].id}] } };
+  });
+  const path = '/game/' + date, read = () => f.api(0,'GET','/game?date=' + date);
+  const body = { mode:'grade', gradeEdits:[{id:f.users[4].id,grade:'G12'}] };
+  await f.api(1,'POST',path+'/draw',body,403);
+  await f.api(0,'POST',path+'/draw',{mode:'grade',gradeEdits:[{id:'missing',grade:'G9'}]},400);
+  let v = await f.api(0,'POST',path+'/draw',body);
+  assert.deepEqual(v.gradeLabels,['G9','G10','G11','G12']);
+  assert.deepEqual(v.teams.map(t => t.length),[1,1,2,2]);
+  assert.equal(v.teams[1][0].id,'guest-1');
+  assert.ok(v.teams.every((t,i) => t.every(p => !p.teammateGroupId && p.grade === v.gradeLabels[i])));
+  assert.equal(f.saved().users[4].grade, null);
+  assert.equal((await read()).joined.find(p=>p.id===f.users[4].id).grade,'G12');
+  await f.api(0,'POST',path+'/publish',{});
+  const move = {id:f.users[2].id,team:0,individual:true};
+  await f.api(1,'PUT',path+'/assignment',move,403);
+  v = await f.api(0,'PUT',path+'/assignment',move);
+  assert.equal(v.hasDraft,true);
+  await f.api(5,'PUT',path+'/rsvp',{status:'in'});
+  v = await read();
+  assert.equal(v.teams[0].length,3);
+  assert.ok(v.teams[0].some(p=>p.id===move.id && p.grade==='G11'));
+  assert.ok(v.teams[0].some(p=>p.id===f.users[5].id && p.lateJoin));
+  await f.api(0,'POST',path+'/publish',{});
+  const member = await f.api(2,'GET','/game?date='+date);
+  assert.equal(member.mine.letter,'A');
+  assert.ok(!('teams' in member) && !('gradeLabels' in member));
+  assert.ok(member.mine.players.every(p => !('grade' in p)));
+});
+
+test('preview grade teams support individual moves and persist the draft across refresh', async () => {
+  const api = previewFixture();
+  const date = (await api(1, 'GET', '/game')).date;
+  const first = await api(1,'POST','/game/'+date+'/draw',{mode:'grade',gradeEdits:[{id:'demo-0',grade:'G10'}]});
+  assert.deepEqual(Array.from(first.gradeLabels),['G9','G10','G11','G12']);
+  assert.ok(first.teams[1].some(p=>p.id==='demo-0'));
+  await api(1,'PUT','/game/'+date+'/assignment',{id:'demo-0',team:3,individual:true});
+  const reopened = previewFixture(undefined,true,api.storage);
+  const v = await reopened(1,'GET','/game?date='+date);
+  assert.equal(v.hasDraft,true);
+  assert.ok(v.teams[3].some(p=>p.id==='demo-0' && p.grade==='G10'));
+});
+
+test('Alumni is a grade team for graduated accounts, session edits and late guest signups', async t => {
+  const date = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const f = await serverFixture(t, data => {
+    data.users[0].email = 'justin.he_27@tsinglan.org';
+    data.users[0].grade = 'G12';
+    data.users[1].grade = 'Graduated Folks';
+    data.users[2].grade = 'G9';
+    data.schedule = { weekdays: [], added: [date], removed: [], since: date };
+    data.games = { [date]: { rsvps: Object.fromEntries(data.users.slice(0,4).map(p => [p.id, 'in'])) } };
+  });
+  const path = '/game/' + date;
+  const draft = await f.api(0,'POST',path+'/draw',{mode:'grade',gradeEdits:[{id:f.users[3].id,grade:'Alumni'}]});
+  assert.deepEqual(draft.gradeLabels,['G9','G12','Alumni']);
+  assert.deepEqual(draft.teams[2].map(p => p.id).sort(), [f.users[1].id,f.users[3].id]);
+  const next = await f.api(0,'POST',path+'/friends',{fullName:'Visiting alum',grade:'Alumni'});
+  assert.ok(next.teams[2].some(p => p.name === 'Visiting alum' && p.grade === 'Alumni' && p.lateJoin));
+  const adjusted = await f.api(0,'PUT',path+'/assignment',{id:f.users[1].id,team:0,individual:true});
+  assert.ok(adjusted.teams[0].some(p => p.id === f.users[1].id && p.grade === 'Alumni'));
+  assert.equal(adjusted.teams.flat().length,5);
+});
+
+const fiveGrades = ['G9', 'G10', 'G11', 'G12', 'Alumni'];
+
+test('five grades keep A–E for all 120 sign-up orders and every directional transfer', () => {
+  const FB = require('../assets/engine.js');
+  function orders(items) {
+    if (!items.length) return [[]];
+    return items.flatMap((item, i) => orders(items.filter((_, j) => i !== j)).map(rest => [item, ...rest]));
+  }
+  const groups = fiveGrades.map((grade, i) => Array.from({length:[9, 3, 7, 4, 1][i]}, (_, j) => ({
+    id:grade + '-' + j, name:'Same Name', grade, teammateGroupId:'cross-grade', tier:'I', position:'c'
+  })));
+  const ids = groups.flat().map(p => p.id).sort();
+  for (const players of orders(groups)) {
+    const draft = FB.gradeDraft(players.flat());
+    assert.equal(draft.error, null);
+    assert.deepEqual(draft.gradeLabels, fiveGrades);
+    assert.deepEqual(draft.teams.map(team => team.map(p => p.id)), groups.map(team => team.map(p => p.id)));
+    assert.ok(draft.teams.flat().every(p => !p.teammateGroupId));
+    for (let from = 0; from < 5; from++) for (let to = 0; to < 5; to++) {
+      if (from === to) continue;
+      const id = groups[from][0].id;
+      const moved = FB.moveTeamMember(draft.teams, id, to);
+      assert.deepEqual(moved.movedIds, [id]);
+      assert.deepEqual(moved.teams.flat().map(p => p.id).sort(), ids);
+      assert.ok(moved.teams[to].some(p => p.id === id && p.grade === fiveGrades[from]));
+    }
+  }
+});
+
+function seedFiveGrades(data, date) {
+  data.users[0].email = 'justin.he_27@tsinglan.org';
+  data.users.forEach((u, i) => { u.grade = ['Grade 12', 'Graduated Folks', '9', 'G10', 'Grade 11', '校友'][i]; });
+  data.schedule = { weekdays: [], added: [date], removed: [], since:date };
+  data.games = { [date]: { rsvps:Object.fromEntries(data.users.slice(0,5).map(p => [p.id, 'in'])) } };
+  data.teammateGroups = [{id:'pair', leaderId:data.users[1].id, members:[data.users[1].id,data.users[2].id]}];
+}
+
+test('five-grade server draw keeps late arrivals, manual moves and Team E through departures and republishing', async t => {
+  const date = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const f = await serverFixture(t, data => seedFiveGrades(data, date));
+  const route = '/game/' + date;
+  const read = (i=0) => f.api(i, 'GET', '/game?date='+date);
+  const draw = await f.api(0, 'POST', route+'/draw', {mode:'grade'});
+  assert.deepEqual(draw.gradeLabels, fiveGrades);
+  assert.deepEqual(draw.teams.map(team => team[0].id), [2,3,4,0,1].map(i => f.users[i].id));
+  assert.equal((await read(1)).mine, null);
+  await f.api(0, 'POST', route+'/publish', {});
+  for (const [i,letter] of ['D','E','A','B','C'].entries()) {
+    const member = await read(i);
+    assert.equal(member.mine.letter,letter);
+    if (i) assert.ok(!member.teams && !member.gradeLabels && !member.joined);
+  }
+  await f.api(0,'PUT',route+'/assignment',{id:f.users[1].id,team:1});
+  assert.equal((await read(1)).mine, null);
+  await f.api(5,'PUT',route+'/rsvp',{status:'in'});
+  await f.api(0,'POST',route+'/friends',{fullName:'Same Name',grade:'Alumni'});
+  await f.api(0,'POST',route+'/friends',{fullName:'Same Name',grade:'G11'});
+  await f.api(2,'PUT',route+'/rsvp',{status:'out'});
+  await f.api(2,'PUT',route+'/rsvp',{status:'in'});
+  const v = await read();
+  assert.deepEqual(v.gradeLabels,fiveGrades);
+  assert.deepEqual(v.teams.map(team=>team.length),[1,2,2,1,2]);
+  assert.deepEqual(v.teams.flat().map(p=>p.id).sort(),v.joined.map(p=>p.id).sort());
+  assert.ok(v.teams[1].some(p=>p.id===f.users[1].id && p.grade==='Alumni'));
+  assert.ok(v.teams[4].every(p=>p.lateJoin && p.grade==='Alumni'));
+  await f.api(0,'POST',route+'/publish',{});
+  assert.equal((await read(1)).mine.letter,'B');
+  assert.equal((await read(5)).mine.letter,'E');
+  assert.deepEqual(f.saved().games[date].draw.gradeLabels, fiveGrades);
+});
+
+test('same-day transfers stay private until republished even after attendance freezes at 21:00', async t => {
+  const date = new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const f = await serverFixture(t, data => seedFiveGrades(data, date), '21:01:00');
+  const path = '/game/'+date;
+  const before = await f.api(0,'GET','/game');
+  assert.equal(before.canJoin,false);
+  const attendance = f.saved().games[date].attendanceSnapshot;
+  assert.equal(attendance.length,5);
+  const draft = await f.api(0,'POST',path+'/draw',{mode:'grade'});
+  assert.deepEqual(draft.gradeLabels, fiveGrades);
+  await f.api(0,'POST',path+'/publish',{});
+  assert.equal((await f.api(1,'GET','/game')).mine.letter, 'E');
+  const moved = await f.api(0,'PUT',path+'/assignment',{id:f.users[2].id,team:4,individual:true});
+  assert.equal(moved.hasDraft,true);
+  assert.equal((await f.api(2,'GET','/game')).mine,null);
+  await f.api(0,'POST',path+'/publish',{});
+  assert.equal((await f.api(2,'GET','/game')).mine.letter, 'E');
+  assert.deepEqual(f.saved().games[date].attendanceSnapshot,attendance);
+});
+
+test('rerunning the sign-up simulation upgrades an older four-grade demo without resetting saved assignments', async () => {
+  const api = previewFixture();
+  const date = (await api(1,'GET','/game')).date;
+  api.preview.simulateSignups();
+  const dataKey = 'frisbeing.ui-preview.data.v1';
+  const old = JSON.parse(api.storage.get(dataKey));
+  const g = old.games[date];
+  g.joined.forEach((player, i) => { player.grade = 'G' + (9 + i % 4); });
+  g.sessionGrades = { 'demo-signup-14':'G11' };
+  const restored = previewFixture(old);
+  const saved = await restored(1, 'POST', '/game/'+date+'/draw', {mode:'grade'});
+  assert.equal(saved.teams.length,4);
+  restored.preview.simulateSignups();
+  const refreshed = await restored(1,'GET','/game');
+  assert.equal(refreshed.joined.length,24);
+  assert.deepEqual(refreshed.teams.map(team => team.map(p => p.id)),saved.teams.map(team => team.map(p => p.id)));
+  const draft = await restored(1, 'POST', '/game/'+date+'/draw', {mode:'grade'});
+  assert.deepEqual(Array.from(draft.gradeLabels),fiveGrades);
+  assert.equal(draft.teams[4].length,3);
+  assert.ok(draft.teams[2].some(player => player.id === 'demo-signup-14'));
 });
